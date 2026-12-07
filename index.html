@@ -5,6 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <title>妳的聲音</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="妳的聲音">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f5ecee" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#17121e" media="(prefers-color-scheme: dark)">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&family=DM+Mono:wght@400;500&display=swap">
@@ -240,6 +249,13 @@ textarea { min-height: 84px; resize: vertical; font-family: var(--font-hand); fo
 
 footer { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--line); padding-top: 16px; }
 footer p { margin: 0; max-width: 40em; }
+.install {
+  display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+  background: var(--surface-2); border-radius: 16px; padding: 12px 16px; font-size: 13.5px;
+}
+.install p { margin: 0; flex: 1; min-width: 12em; }
+.install button { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 6px 14px; font-size: 13px; }
+.install .go { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 
 @media (max-width: 600px) {
   .wrap { padding-block: 28px 44px; gap: 28px; }
@@ -261,6 +277,12 @@ footer p { margin: 0; max-width: 40em; }
     <h1>妳的聲音</h1>
     <p class="lede">她的錄音、她唱的歌、我們喜歡的歌，都收在這裡。兩個人都能放進來，按一下中間的按鈕，就能聽見彼此。</p>
   </header>
+
+  <div class="install" id="install" hidden>
+    <p id="installText">把這裡加到手機主畫面，就能像 App 一樣一鍵打開。</p>
+    <button class="go" id="installGo" hidden>安裝</button>
+    <button id="installClose">知道了</button>
+  </div>
 
   <section class="player" aria-label="正在播放">
     <div class="lamp">
@@ -791,6 +813,32 @@ footer p { margin: 0; max-width: 40em; }
   }
   document.addEventListener("visibilitychange", () => { if (!document.hidden && sb) load(); });
   setInterval(() => { if (!document.hidden && sb) load(); }, 60000);
+
+  // ---------- add to home screen ----------
+  const standalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  if (!standalone && !store.get("hv-install-done")) {
+    const ua = navigator.userAgent;
+    const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    if (ios) {
+      $("#installText").textContent = "想像 App 一樣打開：用 Safari 按下方的「分享」，再選「加入主畫面」。";
+      $("#install").hidden = false;
+    }
+    let deferred = null;
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferred = e;
+      $("#installGo").hidden = false;
+      $("#install").hidden = false;
+    });
+    $("#installGo").addEventListener("click", async () => {
+      if (!deferred) return;
+      deferred.prompt();
+      try { await deferred.userChoice; } catch {}
+      deferred = null;
+      $("#install").hidden = true;
+    });
+  }
+  $("#installClose").addEventListener("click", () => { store.set("hv-install-done", "1"); $("#install").hidden = true; });
 
   setPlayIcons();
   boot();
