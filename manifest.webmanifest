@@ -1,0 +1,16 @@
+{
+  "name": "妳的聲音",
+  "short_name": "妳的聲音",
+  "description": "她的錄音、她唱的歌、我們喜歡的歌。",
+  "lang": "zh-Hant",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#17121e",
+  "theme_color": "#17121e",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
