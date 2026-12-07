@@ -262,16 +262,6 @@ footer p { margin: 0; max-width: 40em; }
     <p class="lede">她的錄音、她唱的歌、我們喜歡的歌，都收在這裡。兩個人都能放進來，按一下中間的按鈕，就能聽見彼此。</p>
   </header>
 
-  <section class="add" id="lock" hidden aria-label="輸入通關密語">
-    <h2>輸入通關密語</h2>
-    <p class="hint">用完整的邀請連結打開會自動填好，之後這台裝置就不用再輸入。</p>
-    <form id="lockForm" class="form-actions">
-      <input class="text-in" id="keyIn" autocomplete="off" aria-label="通關密語" style="flex:1;min-width:0">
-      <button class="submit" type="submit">進入</button>
-      <p class="msg" id="lockMsg" role="status"></p>
-    </form>
-  </section>
-
   <section class="player" aria-label="正在播放">
     <div class="lamp">
       <canvas id="ring" aria-hidden="true"></canvas>
@@ -363,7 +353,7 @@ footer p { margin: 0; max-width: 40em; }
   </section>
 
   <footer>
-    <p>拿到邀請連結的人才進得來，請不要把連結轉給別人。兩個人打開看到的是同一份收藏。</p>
+    <p>知道這個網址的人都進得來，請不要把網址轉給別人。兩個人打開看到的是同一份收藏。</p>
   </footer>
 </div>
 
@@ -785,60 +775,19 @@ footer p { margin: 0; max-width: 40em; }
     }
   });
 
-  // ---------- passphrase ----------
-  function readKeyFromHash() {
-    const m = location.hash.match(/key=([^&]+)/);
-    if (!m) return "";
-    try { history.replaceState(null, "", location.pathname + location.search); } catch {}
-    try { return decodeURIComponent(m[1]); } catch { return m[1]; }
-  }
-
-  async function connect(key) {
-    const cfg = window.HV_CONFIG || {};
-    sb = window.supabase.createClient(cfg.url, cfg.anonKey, {
-      auth: { persistSession: false },
-      global: { headers: { "x-room-key": key } },
-    });
-    const { data, error } = await sb.rpc("check_key");
-    if (error || data !== true) { sb = null; return false; }
-    return true;
-  }
-
-  async function unlock(key) {
-    setEmpty("正在打開收藏…", "稍等一下。");
-    const ok = await connect(key);
-    if (!ok) {
-      store.del("hv-key");
-      $("#lock").hidden = false;
-      $("#lockMsg").textContent = key ? "通關密語不對，請再確認一次。" : "";
-      setEmpty("需要通關密語", "在上面輸入通關密語，或用完整的邀請連結打開。");
-      return;
-    }
-    store.set("hv-key", key);
-    $("#lock").hidden = true;
-    $("#openAdd").hidden = false;
-    await load();
-  }
-
-  $("#lockForm").addEventListener("submit", (e) => {
-    e.preventDefault();
-    const k = $("#keyIn").value.trim();
-    if (k) unlock(k);
-  });
-
+  // ---------- boot ----------
   async function boot() {
     const cfg = window.HV_CONFIG || {};
     if (!window.supabase || !cfg.url || !cfg.anonKey || /填入/.test(cfg.url + cfg.anonKey)) {
       setEmpty("網站還沒設定好", "請在 config.js 填入 Supabase 的專案網址和公開金鑰。");
       return;
     }
-    const key = readKeyFromHash() || store.get("hv-key");
-    if (!key) {
-      $("#lock").hidden = false;
-      setEmpty("需要通關密語", "在上面輸入通關密語，或用完整的邀請連結打開。");
-      return;
-    }
-    await unlock(key);
+    store.del("hv-key");
+    if (location.hash) { try { history.replaceState(null, "", location.pathname + location.search); } catch {} }
+    setEmpty("正在打開收藏…", "稍等一下。");
+    sb = window.supabase.createClient(cfg.url, cfg.anonKey, { auth: { persistSession: false } });
+    $("#openAdd").hidden = false;
+    await load();
   }
   document.addEventListener("visibilitychange", () => { if (!document.hidden && sb) load(); });
   setInterval(() => { if (!document.hidden && sb) load(); }, 60000);
