@@ -144,8 +144,7 @@ h1 {
 .record-wrap { position: relative; width: 100%; max-width: 400px; aspect-ratio: 1; justify-self: center; }
 .sleeve {
   position: absolute; inset: 6% 18% 6% 0; border-radius: 6px;
-  background: linear-gradient(145deg, var(--pink), var(--surface-2));
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow); transition: background .6s var(--ease);
 }
 .record {
   position: absolute; top: 8%; bottom: 8%; right: 0; aspect-ratio: 1; border-radius: 50%;
@@ -357,6 +356,30 @@ textarea { min-height: 90px; resize: vertical; font-family: var(--font-serif); f
 .seg button { border: 0; background: transparent; border-radius: 999px; padding: 6px 14px; font-size: 13px; color: var(--muted); }
 .seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
 
+/* ---------- now-playing colours (set from JS per track) ---------- */
+.now-cover { background: linear-gradient(150deg, var(--now1, var(--pink)), var(--now2, var(--rose))); }
+.sleeve.now-cover { background: linear-gradient(150deg, var(--now1, var(--pink)), var(--now2, var(--surface-2))); }
+.record-label.now-label { background: var(--now2, var(--rose)); transition: background .6s var(--ease); }
+
+/* ---------- range sliders ---------- */
+.js-seek, .js-vol {
+  -webkit-appearance: none; appearance: none; width: 100%; height: 18px; margin: 0; background: transparent; cursor: pointer;
+  --p: 0%;
+}
+.js-seek::-webkit-slider-runnable-track, .js-vol::-webkit-slider-runnable-track {
+  height: 3px; border-radius: 3px;
+  background: linear-gradient(to right, var(--accent) var(--p), var(--line) var(--p));
+}
+.js-seek::-moz-range-track, .js-vol::-moz-range-track { height: 3px; border-radius: 3px; background: var(--line); }
+.js-seek::-moz-range-progress, .js-vol::-moz-range-progress { height: 3px; border-radius: 3px; background: var(--accent); }
+.js-seek::-webkit-slider-thumb, .js-vol::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 12px; height: 12px; margin-top: -4.5px; border-radius: 50%;
+  background: var(--ink); border: 0; transition: transform .2s var(--ease);
+}
+.js-seek::-moz-range-thumb, .js-vol::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: var(--ink); border: 0; }
+.js-seek:hover::-webkit-slider-thumb, .js-vol:hover::-webkit-slider-thumb { transform: scale(1.25); }
+.js-vol { --p: 100%; }
+
 /* ---------- dock: mini player + mobile tab bar ---------- */
 .dock {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
@@ -367,19 +390,77 @@ textarea { min-height: 90px; resize: vertical; font-family: var(--font-serif); f
 .mini {
   max-width: var(--maxw); margin: 0 auto;
   padding: 10px max(24px, env(safe-area-inset-right, 0px)) 12px max(24px, env(safe-area-inset-left, 0px));
-  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-areas: "now ctrls seek";
-  gap: 24px; align-items: center;
+  display: grid; grid-template-columns: minmax(0, 1.1fr) auto minmax(0, 1fr) auto; grid-template-areas: "now ctrls seek side";
+  gap: 22px; align-items: center;
 }
-.mini-now { grid-area: now; display: flex; gap: 12px; align-items: center; min-width: 0; }
-.mini-text { min-width: 0; }
-.mini-title { margin: 0; font-weight: 500; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mini-sub { margin: 0; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mini-now {
+  grid-area: now; display: flex; gap: 14px; align-items: center; min-width: 0;
+  border: 0; background: none; padding: 4px 6px 4px 0; text-align: left; border-radius: 10px;
+}
+.mini-art { position: relative; width: 62px; height: 46px; flex: none; }
+.mini-art .cover { position: absolute; left: 0; top: 1px; width: 44px; z-index: 1; box-shadow: 2px 0 6px -2px rgba(0,0,0,.25); }
+.disc {
+  position: absolute; right: 0; top: 2px; width: 42px; height: 42px; border-radius: 50%;
+  background: repeating-radial-gradient(circle, #2c2323 0 1.2px, #3a2e2e 1.6px 2.2px);
+  display: grid; place-items: center; transform: translateX(-12px);
+  transition: transform .6s var(--ease);
+}
+.disc-label { width: 15px; height: 15px; border-radius: 50%; background: var(--now2, var(--rose)); box-shadow: inset 0 0 0 5.5px var(--now2, var(--rose)), inset 0 0 0 7px var(--bg); }
+body.is-playing .disc { transform: translateX(0); }
+body.is-playing .disc { animation: disc-spin 4s linear infinite; }
+@keyframes disc-spin { from { transform: translateX(0) rotate(0); } to { transform: translateX(0) rotate(360deg); } }
+.mini-text { min-width: 0; display: flex; flex-direction: column; }
+.mini-title { font-weight: 500; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mini-sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mini-ctrls { grid-area: ctrls; display: flex; gap: 4px; align-items: center; }
 .mini-seek { grid-area: seek; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; }
-.mini-seek span { font-family: var(--font-mono); font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.mini-seek input { width: 100%; accent-color: var(--accent); margin: 0; }
-body.is-playing #miniCover { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--accent); }
+.mini-seek span, .focus-times span { font-family: var(--font-mono); font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mini-side { grid-area: side; display: flex; align-items: center; gap: 2px; }
+.vol { display: flex; align-items: center; gap: 4px; }
+.mini-side .vol .js-vol { width: 84px; }
 .tabbar { display: none; }
+
+/* ---------- focus listening mode ---------- */
+body.focus-open { overflow: hidden; }
+.focus {
+  position: fixed; inset: 0; z-index: 50; overflow-y: auto;
+  background:
+    radial-gradient(ellipse 80% 60% at 30% 20%, color-mix(in srgb, var(--now1, var(--pink)) 55%, transparent), transparent 70%),
+    var(--bg);
+  opacity: 0; transform: translateY(24px);
+  transition: opacity .3s var(--ease), transform .35s var(--ease);
+}
+.focus.in { opacity: 1; transform: none; }
+.focus-in {
+  min-height: 100%; max-width: var(--maxw); margin: 0 auto; display: flex; flex-direction: column;
+  padding: calc(20px + env(safe-area-inset-top, 0px)) max(24px, env(safe-area-inset-right, 0px)) calc(32px + env(safe-area-inset-bottom, 0px)) max(24px, env(safe-area-inset-left, 0px));
+}
+.focus-top { display: flex; justify-content: space-between; align-items: center; }
+.focus-body {
+  flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 64px; align-items: center; padding: 24px 0;
+}
+.focus-art { position: relative; width: 100%; max-width: 440px; aspect-ratio: 1.25; justify-self: center; }
+.focus-sleeve {
+  position: absolute; left: 0; top: 0; bottom: 0; aspect-ratio: 1; border-radius: 6px; z-index: 1;
+  display: grid; place-items: center; box-shadow: var(--shadow), 8px 0 24px -12px rgba(0,0,0,.35);
+}
+.focus-sleeve span { font-family: var(--font-serif); color: rgba(255,255,255,.92); font-size: clamp(48px, 9vw, 96px); }
+.focus-record { top: 4%; bottom: 4%; right: 0; transform: translateX(-30%); }
+body.is-playing .focus-record { animation: focus-spin 7s linear infinite; }
+@keyframes focus-spin { from { transform: translateX(0) rotate(0); } to { transform: translateX(0) rotate(360deg); } }
+.focus-record .record-label span { transform: none; font-size: clamp(14px, 2vw, 20px); }
+.focus-info { display: flex; flex-direction: column; min-width: 0; }
+.focus-title { margin: 6px 0 0; font-family: var(--font-serif); font-size: clamp(26px, 4vw, 38px); line-height: 1.3; letter-spacing: .03em; overflow-wrap: anywhere; }
+.focus-note { margin: 14px 0 0; font-family: var(--font-serif); color: var(--muted); font-size: 16px; line-height: 1.8; white-space: pre-line; overflow-wrap: anywhere; max-height: 7.2em; overflow-y: auto; }
+.focus-seek { margin-top: 32px; }
+.focus-times { display: flex; justify-content: space-between; margin-top: 4px; }
+.focus-ctrls { display: flex; align-items: center; justify-content: space-between; max-width: 340px; margin-top: 20px; }
+.icon-btn.lg { width: 48px; height: 48px; }
+.icon-btn.lg svg { width: 22px; height: 22px; }
+.icon-btn.xl { width: 68px; height: 68px; }
+.icon-btn.xl svg { width: 26px; height: 26px; }
+.focus-vol { margin-top: 24px; max-width: 240px; }
+.focus .js-vol-hint { margin-top: 20px; }
 
 /* ---------- responsive ---------- */
 @media (max-width: 860px) {
@@ -387,6 +468,10 @@ body.is-playing #miniCover { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--ac
   .record-wrap { max-width: 340px; order: -1; }
   .tl-month { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .tl-month h2 { position: static; }
+  .focus-body { grid-template-columns: minmax(0, 1fr); gap: 28px; align-content: center; }
+  .focus-art { max-width: 360px; }
+  .focus-info { max-width: 520px; width: 100%; justify-self: center; }
+  .focus-ctrls { max-width: none; }
 }
 @media (max-width: 700px) {
   body { font-size: 15px; }
@@ -396,8 +481,16 @@ body.is-playing #miniCover { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--ac
   .page-head { margin-bottom: 24px; }
   .mini {
     grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "seek seek" "now ctrls";
-    gap: 6px 12px; padding-top: 8px; padding-bottom: 8px;
+    gap: 4px 10px; padding-top: 6px; padding-bottom: 8px;
   }
+  .mini-side { display: none; }
+  .mini-art { width: 54px; }
+  .mini-art .cover { width: 40px; }
+  .disc { width: 38px; height: 38px; }
+  .focus-art { max-width: 300px; }
+  .focus-title { font-size: 26px; }
+  .focus-seek { margin-top: 24px; }
+  .focus-vol { max-width: none; }
   .mini-seek { gap: 8px; }
   .icon-btn { width: 38px; height: 38px; }
   .icon-btn.play { width: 42px; height: 42px; }
@@ -424,6 +517,7 @@ body.is-playing #miniCover { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--ac
 }
 @media (prefers-reduced-motion: reduce) {
   .view, .add { animation: none; }
-  body.is-playing .record { animation: none; }
+  body.is-playing .record, body.is-playing .disc, body.is-playing .focus-record { animation: none; }
+  .focus { transition: none; }
   * { transition-duration: 0s !important; }
 }
