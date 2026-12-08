@@ -1,6 +1,6 @@
-// 妳的聲音 2.0 — Phase 1
-// One page, five views switched by the URL hash. The single <audio> element lives outside the views,
-// so changing pages never interrupts playback. Database usage is unchanged from 1.0: only the `items` table and the `voices` bucket.
+// 妳的聲音 2.0 — Phase 3
+// One page, views switched by the URL hash (#/home … #/item/<id>). The single <audio> element lives outside the views,
+// so changing pages never interrupts playback. Data: the `items` table (+ cover_path, memory_date since Phase 3), the `comments` table, and the `voices` bucket.
 (() => {
   const $ = (s) => document.querySelector(s);
   const $$ = (s) => Array.from(document.querySelectorAll(s));
@@ -19,9 +19,11 @@
   const MAX_BYTES = 50 * 1024 * 1024;
   const BUCKET = "voices";
   const MIME_BY_EXT = { m4a: "audio/mp4", mp4: "audio/mp4", aac: "audio/aac", mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg", opus: "audio/ogg", flac: "audio/flac", webm: "audio/webm", mov: "video/quicktime" };
-  const ROUTES = ["home", "library", "memory", "notes", "profile"];
-  const ROUTE_TITLE = { home: "妳的聲音", library: "收藏 · 妳的聲音", memory: "回憶 · 妳的聲音", notes: "紙條 · 妳的聲音", profile: "設定 · 妳的聲音" };
+  const ROUTES = ["home", "library", "memory", "notes", "profile", "item"];
+  const ROUTE_TITLE = { home: "妳的聲音", library: "收藏 · 妳的聲音", memory: "回憶 · 妳的聲音", notes: "紙條 · 妳的聲音", profile: "設定 · 妳的聲音", item: "回憶 · 妳的聲音" };
   const RECENT_MAX = 20;
+  const MAX_IMAGE_BYTES = 30 * 1024 * 1024;
+  const COVER_PX = 900;
   // album-cover colour pairs, all from the 2.0 palette family
   const COVERS = [
     ["#E9D8D7", "#B78387"], ["#B78387", "#493B3B"], ["#D9C3BC", "#8F6F6C"], ["#EADBD0", "#B99A8B"],
@@ -36,11 +38,13 @@
 
   let sb = null;
   let items = [];
+  let comments = [];
   let loaded = false;
   let filter = "all";
   let current = null;
   let repeat = false;
   let confirmingId = null;
+  let confirmingCmt = null;
 
   const audio = $("#audio");
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -70,13 +74,32 @@
   const hash = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.codePointAt(0)) >>> 0; return h; };
   const firstChar = (it) => (Array.from((it.title || "").replace(/^[\s\p{P}\p{S}]+/u, ""))[0]) || "聲";
   const kindOf = (it) => (KIND[it.kind] ? it.kind : "voice");
+  const coverUrl = (it) => (it && it.cover_path && sb ? sb.storage.from(BUCKET).getPublicUrl(it.cover_path).data.publicUrl : "");
+  // the day a memory belongs to: the memory date if one was set, otherwise the day it was added
+  const dayOf = (it) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(it.memory_date || "");
+    return m ? new Date(+m[1], +m[2] - 1, +m[3]) : new Date(it.created_at);
+  };
+  const byDay = (a, b) => dayOf(b) - dayOf(a) || new Date(b.created_at) - new Date(a.created_at);
+  const commentsOf = (id) => comments.filter((c) => c.item_id === id);
+  const itemHref = (it) => "#/item/" + encodeURIComponent(it.id);
+  const todayStr = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 
   function coverEl(it, size) {
     const c = el("div", "cover" + (size ? " " + size : ""));
     const pair = COVERS[hash(it.id) % COVERS.length];
     c.style.setProperty("--c1", pair[0]);
     c.style.setProperty("--c2", pair[1]);
-    c.append(el("span", null, firstChar(it)));
+    const u = coverUrl(it);
+    if (u) {
+      const img = el("img");
+      img.alt = ""; img.loading = "lazy"; img.decoding = "async"; img.src = u;
+      img.addEventListener("error", () => { img.remove(); c.classList.remove("has-img"); c.prepend(el("span", null, firstChar(it))); });
+      c.classList.add("has-img");
+      c.append(img);
+    } else {
+      c.append(el("span", null, firstChar(it)));
+    }
     c.setAttribute("aria-hidden", "true");
     return c;
   }
@@ -137,9 +160,14 @@
     const pair = COVERS[hash(current.id) % COVERS.length];
     document.documentElement.style.setProperty("--now1", pair[0]);
     document.documentElement.style.setProperty("--now2", pair[1]);
+    const u = coverUrl(current);
+    document.documentElement.style.setProperty("--now-img", u ? 'url("' + u.replace(/["\\\n\r]/g, encodeURIComponent) + '")' : "none");
+    document.body.classList.toggle("now-has-img", !!u);
     try {
       if ("mediaSession" in navigator) {
-        navigator.mediaSession.metadata = new MediaMetadata({ title, artist: current.added_by || "", album: "妳的聲音" });
+        const meta = { title, artist: current.added_by || "", album: "妳的聲音" };
+        if (u) meta.artwork = [{ src: u, sizes: COVER_PX + "x" + COVER_PX, type: "image/jpeg" }];
+        navigator.mediaSession.metadata = new MediaMetadata(meta);
       }
     } catch {}
     renderAll();
@@ -311,28 +339,35 @@
 
   // ---------- routing ----------
   function parseRoute() {
-    const m = location.hash.match(/^#\/([a-z]+)(\?.*)?$/);
-    const name = m && ROUTES.includes(m[1]) ? m[1] : "home";
-    const params = new URLSearchParams(m && m[2] ? m[2].slice(1) : "");
-    return { name, params, valid: !!(m && ROUTES.includes(m[1])) };
+    const m = location.hash.match(/^#\/([a-z]+)(?:\/([0-9A-Za-z-]{1,64}))?(\?.*)?$/);
+    const valid = !!(m && ROUTES.includes(m[1]) && (m[1] === "item") === !!m[2]);
+    const name = valid ? m[1] : "home";
+    const params = new URLSearchParams(m && m[3] ? m[3].slice(1) : "");
+    return { name, id: valid ? m[2] || "" : "", params, valid };
   }
   let lastRoute = null;
+  let itemId = "";
+  let navigatedInApp = false;
   function route() {
     const r = parseRoute();
     if (!r.valid) { try { history.replaceState(null, "", location.pathname + location.search + "#/home"); } catch {} }
     $$(".view").forEach((v) => { v.hidden = v.dataset.view !== r.name; });
+    const navName = r.name === "item" ? "memory" : r.name;
     $$("[data-route]").forEach((a) => {
-      if (a.dataset.route === r.name) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+      if (a.dataset.route === navName) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     });
     document.title = ROUTE_TITLE[r.name];
-    if (r.name !== lastRoute) window.scrollTo(0, 0);
-    lastRoute = r.name;
+    const key = r.name + "/" + r.id;
+    if (key !== lastRoute) window.scrollTo(0, 0);
+    if (r.name === "item" && r.id !== itemId) { itemId = r.id; closeEditor(); confirmingCmt = null; setCmtMsg(""); }
+    if (r.name === "item") renderDetail();
+    lastRoute = key;
     if (r.name === "library" && r.params.get("add") === "1") {
       openAddPanel();
       try { history.replaceState(null, "", location.pathname + location.search + "#/library"); } catch {}
     }
   }
-  window.addEventListener("hashchange", route);
+  window.addEventListener("hashchange", () => { navigatedInApp = true; route(); });
 
   // ---------- rendering ----------
   function setEmpty(title, text) {
@@ -347,6 +382,7 @@
     renderMemory();
     renderNotes();
     renderStats();
+    renderDetail();
   }
 
   // LIBRARY
@@ -386,13 +422,19 @@
       li.append(b);
 
       const body = el("div", "item-body");
-      body.append(el("p", "item-title", it.title || "沒有標題的聲音"));
+      const tp = el("p", "item-title");
+      const ta = el("a", null, it.title || "沒有標題的聲音");
+      ta.href = itemHref(it);
+      tp.append(ta);
+      body.append(tp);
       const meta = el("p", "meta");
       const k = kindOf(it);
       meta.append(el("span", "chip k-" + k, KIND[k].chip));
-      if (it.created_at) meta.append(el("span", null, fmtDate(it.created_at)));
+      if (it.created_at) meta.append(el("span", null, fmtDate(dayOf(it))));
       if (it.duration) meta.append(el("span", "dur", fmtTime(it.duration)));
       if (it.added_by) meta.append(el("span", null, "由 " + it.added_by + " 放的"));
+      const nc = commentsOf(it.id).length;
+      if (nc) meta.append(el("span", null, nc + " 則留言"));
       body.append(meta);
       if (it.note) body.append(el("p", "note", it.note));
       const link = safeLink(it.link);
@@ -442,7 +484,7 @@
     const c = coverEl(it, "md");
     const t = el("div");
     t.append(el("p", "row-title", it.title || "沒有標題的聲音"));
-    t.append(el("p", "row-meta", KIND[kindOf(it)].label + (it.created_at ? " · " + fmtDate(it.created_at) : "") + (it.added_by ? " · " + it.added_by : "")));
+    t.append(el("p", "row-meta", KIND[kindOf(it)].label + (it.created_at ? " · " + fmtDate(dayOf(it)) : "") + (it.added_by ? " · " + it.added_by : "")));
     b.append(c, t);
     b.addEventListener("click", () => activate(it));
     li.append(b, el("span", "dur", it.duration ? fmtTime(it.duration) : ""));
@@ -461,15 +503,15 @@
     items.slice(0, 5).forEach((it) => latest.append(rowEl(it)));
   }
 
-  // MEMORY — grouped by the month it was added (Phase 3 adds a separate memory date)
+  // MEMORY — grouped by month of the memory date (or the day it was added), newest first
   function renderMemory() {
     const wrap = $("#timeline");
     wrap.textContent = "";
     if (!loaded) return;
     if (!items.length) { wrap.append(el("p", "quiet", "還沒有回憶。放進第一段聲音，時間軸就會開始。")); return; }
     const groups = new Map();
-    for (const it of items) {
-      const d = new Date(it.created_at);
+    for (const it of items.slice().sort(byDay)) {
+      const d = dayOf(it);
       const key = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
       if (!groups.has(key)) groups.set(key, { d, list: [] });
       groups.get(key).list.push(it);
@@ -483,14 +525,22 @@
       for (const it of list) {
         const li = el("li", "tl-item" + (isCur(it) ? " playing" : ""));
         const b = el("button");
-        b.setAttribute("aria-label", (playable(it) ? "播放 " : "打開連結 ") + (it.title || ""));
-        b.append(coverEl(it, "md"));
+        b.setAttribute("aria-label", (playable(it) ? (isCur(it) && isPlaying() ? "暫停 " : "播放 ") : "打開連結 ") + (it.title || ""));
+        const c = coverEl(it, "md");
+        c.append(badge(it));
+        b.append(c);
         b.addEventListener("click", () => activate(it));
         const t = el("div");
-        const dd = new Date(it.created_at);
+        const dd = dayOf(it);
         t.append(el("span", "tl-day", (dd.getMonth() + 1) + "/" + dd.getDate() + " · " + KIND[kindOf(it)].label + (it.added_by ? " · " + it.added_by : "")));
-        t.append(el("p", "tl-title", it.title || "沒有標題的聲音"));
+        const tp = el("p", "tl-title");
+        const a = el("a", null, it.title || "沒有標題的聲音");
+        a.href = itemHref(it);
+        tp.append(a);
+        t.append(tp);
         if (it.note) t.append(el("p", "tl-note", it.note));
+        const nc = commentsOf(it.id).length;
+        if (nc) t.append(el("p", "tl-cmt", nc + " 則留言"));
         li.append(b, t);
         ul.append(li);
       }
@@ -498,6 +548,218 @@
       wrap.append(sec);
     }
   }
+
+  // DETAIL — one memory: cover, story, edit, comments
+  const detailItem = () => items.find((i) => i.id === itemId) || null;
+  function renderDetail() {
+    if ($("#view-item").hidden) return;
+    const it = detailItem();
+    $("#detail").hidden = !it;
+    $("#comments").hidden = !it;
+    $("#itemMissing").hidden = !!it || !loaded;
+    if (!it) { if (loaded) $("#editPanel").hidden = true; return; }
+    document.title = (it.title || "回憶") + " · 妳的聲音";
+    const art = $("#detailArt");
+    art.textContent = "";
+    art.append(coverEl(it, "lg"));
+    const k = kindOf(it);
+    $("#itemKind").textContent = KIND[k].label;
+    $("#itemTitle").textContent = it.title || "沒有標題的聲音";
+    const d = dayOf(it);
+    const meta = [d.getFullYear() + "年" + (d.getMonth() + 1) + "月" + d.getDate() + "日"];
+    if (it.duration) meta.push(fmtTime(it.duration));
+    if (it.added_by) meta.push("由 " + it.added_by + " 放的");
+    $("#itemMeta").textContent = meta.join(" · ");
+    const n = $("#itemNote");
+    n.textContent = it.note || "";
+    n.hidden = !it.note;
+    const p = $("#itemPlay");
+    p.hidden = !playable(it);
+    p.textContent = isCur(it) && isPlaying() ? "暫停" : "播放這段";
+    const link = safeLink(it.link);
+    const l = $("#itemLink");
+    l.hidden = !link;
+    if (link) l.href = link;
+    renderComments(it);
+  }
+  $("#itemPlay").addEventListener("click", () => { const it = detailItem(); if (it) activate(it); });
+  $("#itemBack").addEventListener("click", () => { if (navigatedInApp && history.length > 1) history.back(); else location.hash = "#/memory"; });
+
+  function renderComments(it) {
+    const list = $("#cmtList");
+    list.textContent = "";
+    const cs = commentsOf(it.id);
+    $("#cmtCount").textContent = cs.length ? String(cs.length) : "";
+    $("#cmtEmpty").hidden = cs.length > 0;
+    for (const c of cs) {
+      const li = el("li", "cmt");
+      const head = el("p", "cmt-head");
+      head.append(el("strong", null, c.author || "沒有署名"), el("span", null, fmtDate(c.created_at) + " " + new Date(c.created_at).toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit", hour12: false })));
+      li.append(head, el("p", "cmt-body", c.body));
+      if (confirmingCmt === c.id) {
+        const box = el("div", "confirm");
+        box.append(el("span", null, "刪掉這則留言？"));
+        const yes = el("button", "yes", "刪除");
+        const no = el("button", null, "留著");
+        yes.addEventListener("click", () => removeComment(c));
+        no.addEventListener("click", () => { confirmingCmt = null; renderDetail(); });
+        box.append(yes, no);
+        li.append(box);
+      } else {
+        const del = el("button", "cmt-del", "刪除");
+        del.setAttribute("aria-label", "刪除這則留言");
+        del.addEventListener("click", () => { confirmingCmt = c.id; renderDetail(); });
+        li.append(del);
+      }
+      list.append(li);
+    }
+  }
+  function setCmtMsg(t, err) { const m = $("#cmtMsg"); m.textContent = t; m.classList.toggle("err", !!err); }
+  $("#cmtWho").value = store.get("hv-who");
+  $("#cmtForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const it = detailItem();
+    if (!sb || !it) return;
+    const author = $("#cmtWho").value.trim().slice(0, 20);
+    const body = $("#cmtBody").value.trim().slice(0, 500);
+    if (!body) { setCmtMsg("先寫點什麼吧。", true); return; }
+    const btn = $("#cmtSend");
+    btn.disabled = true;
+    try {
+      const { error } = await sb.from("comments").insert({ item_id: it.id, author, body });
+      if (error) { setCmtMsg("留言沒有送出，請再試一次。", true); return; }
+      if (author) store.set("hv-who", author);
+      $("#cmtBody").value = "";
+      setCmtMsg("留好了 ♡");
+      await loadComments();
+      renderAll();
+    } catch { setCmtMsg("出了點問題，請再試一次。", true); }
+    finally { btn.disabled = false; }
+  });
+  async function removeComment(c) {
+    confirmingCmt = null;
+    const { error } = await sb.from("comments").delete().eq("id", c.id);
+    if (error) { setCmtMsg("刪除失敗了，請稍後再試一次。", true); renderDetail(); return; }
+    setCmtMsg("");
+    await loadComments();
+    renderAll();
+  }
+
+  // cover photos: centre-cropped to a square JPEG in the browser, so phones upload ~150 KB instead of a 5 MB photo
+  function loadImage(file) {
+    return new Promise((res, rej) => {
+      const u = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => { URL.revokeObjectURL(u); res(img); };
+      img.onerror = () => { URL.revokeObjectURL(u); rej(new Error("decode")); };
+      img.src = u;
+    });
+  }
+  async function makeCover(file) {
+    if (file.size > MAX_IMAGE_BYTES) throw new Error("too-big");
+    const img = await loadImage(file);
+    const w = img.naturalWidth, h = img.naturalHeight, side = Math.min(w, h);
+    if (!side) throw new Error("decode");
+    const out = Math.min(COVER_PX, side);
+    const cv = document.createElement("canvas");
+    cv.width = cv.height = out;
+    const ctx = cv.getContext("2d");
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(img, (w - side) / 2, (h - side) / 2, side, side, 0, 0, out, out);
+    return new Promise((res, rej) => cv.toBlob((b) => (b ? res(b) : rej(new Error("encode"))), "image/jpeg", 0.85));
+  }
+  async function uploadCover(blob) {
+    const path = "covers/" + newId() + ".jpg";
+    const { error } = await sb.storage.from(BUCKET).upload(path, blob, { contentType: "image/jpeg", upsert: false });
+    if (error) throw error;
+    return path;
+  }
+  const coverError = (err) => (err && err.message === "too-big" ? "照片超過 30MB，請換一張。" :
+    err && (err.message === "decode" || err.message === "encode") ? "這張照片讀不出來，請換成 JPG 或 PNG 再試。" : "封面上傳沒有成功，請再試一次。");
+
+  // edit a memory: only title, description, memory date and cover can change
+  let editCover = null; // null = unchanged, "remove", or a JPEG Blob
+  let editPreviewUrl = "";
+  function setEditMsg(t, err) { const m = $("#editMsg"); m.textContent = t; m.classList.toggle("err", !!err); }
+  function setEditPreview(it) {
+    const box = $("#editCoverPreview");
+    box.textContent = "";
+    if (editPreviewUrl) { URL.revokeObjectURL(editPreviewUrl); editPreviewUrl = ""; }
+    if (editCover instanceof Blob) {
+      editPreviewUrl = URL.createObjectURL(editCover);
+      const c = el("div", "cover md has-img");
+      const img = el("img"); img.alt = ""; img.src = editPreviewUrl;
+      c.append(img);
+      box.append(c);
+    } else {
+      box.append(coverEl(editCover === "remove" ? Object.assign({}, it, { cover_path: null }) : it, "md"));
+    }
+    const has = editCover instanceof Blob || (editCover !== "remove" && !!it.cover_path);
+    $("#editCoverRemove").hidden = !has;
+    $("#editCoverName").textContent = editCover instanceof Blob ? "已選新照片（儲存後生效）" : editCover === "remove" ? "會改回原本的顏色封面" : it.cover_path ? "目前的封面" : "還沒有封面照片";
+  }
+  function openEditor() {
+    const it = detailItem();
+    if (!it) return;
+    editCover = null;
+    $("#editTitle").value = it.title || "";
+    $("#editDate").value = it.memory_date || "";
+    $("#editDate").max = todayStr();
+    $("#editNote").value = it.note || "";
+    $("#editHint").textContent = "沒填日期的話，會用放進來的那天：" + fmtDate(it.created_at) + "。";
+    setEditMsg("");
+    setEditPreview(it);
+    $("#editPanel").hidden = false;
+    $("#itemEditBtn").hidden = true;
+    requestAnimationFrame(() => $("#editPanel").scrollIntoView({ behavior: reduce.matches ? "auto" : "smooth", block: "start" }));
+  }
+  function closeEditor() {
+    $("#editPanel").hidden = true;
+    $("#itemEditBtn").hidden = false;
+    editCover = null;
+    if (editPreviewUrl) { URL.revokeObjectURL(editPreviewUrl); editPreviewUrl = ""; }
+    $("#editCoverFile").value = "";
+  }
+  $("#itemEditBtn").addEventListener("click", openEditor);
+  $("#editCancel").addEventListener("click", closeEditor);
+  $("#editCoverPick").addEventListener("click", () => $("#editCoverFile").click());
+  $("#editCoverFile").addEventListener("change", async () => {
+    const f = $("#editCoverFile").files && $("#editCoverFile").files[0];
+    $("#editCoverFile").value = "";
+    const it = detailItem();
+    if (!f || !it) return;
+    setEditMsg("正在處理照片…");
+    try { editCover = await makeCover(f); setEditMsg(""); }
+    catch (err) { setEditMsg(coverError(err), true); }
+    setEditPreview(it);
+  });
+  $("#editCoverRemove").addEventListener("click", () => { const it = detailItem(); if (!it) return; editCover = "remove"; setEditPreview(it); });
+  $("#editForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const it = detailItem();
+    if (!sb || !it) return;
+    const title = $("#editTitle").value.trim().slice(0, 80);
+    const note = $("#editNote").value.trim().slice(0, 500);
+    const date = $("#editDate").value;
+    if (!title) { setEditMsg("標題不能空白。", true); return; }
+    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) { setEditMsg("日期看起來不太對。", true); return; }
+    const btn = $("#editSave");
+    btn.disabled = true;
+    try {
+      const patch = { title, note, memory_date: date || null };
+      if (editCover instanceof Blob) {
+        setEditMsg("正在上傳封面…");
+        try { patch.cover_path = await uploadCover(editCover); }
+        catch (err) { setEditMsg(coverError(err), true); return; }
+      } else if (editCover === "remove") patch.cover_path = null;
+      const { data, error } = await sb.from("items").update(patch).eq("id", it.id).select("id");
+      if (error || !data || !data.length) { setEditMsg("沒有存進去，請再試一次。" + (error && error.message ? "（" + error.message + "）" : ""), true); return; }
+      closeEditor();
+      await load();
+      setCmtMsg("");
+    } catch { setEditMsg("出了點問題，請再試一次。", true); }
+    finally { btn.disabled = false; }
+  });
 
   // NOTES — the messages already written on items
   function renderNotes() {
@@ -536,6 +798,7 @@
   whoDefault.addEventListener("input", () => {
     store.set("hv-who", whoDefault.value.trim().slice(0, 20));
     $("#who").value = whoDefault.value.trim().slice(0, 20);
+    $("#cmtWho").value = whoDefault.value.trim().slice(0, 20);
     clearTimeout(whoTimer);
     $("#whoSaved").textContent = "已儲存";
     whoTimer = setTimeout(() => { $("#whoSaved").textContent = ""; }, 1500);
@@ -564,8 +827,16 @@
   $("#today").textContent = today.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
 
   // ---------- data ----------
+  async function loadComments() {
+    const { data, error } = await sb.from("comments").select("*").order("created_at", { ascending: true }).limit(2000);
+    if (!error) comments = data || [];
+  }
   async function load() {
-    const { data, error } = await sb.from("items").select("*").order("created_at", { ascending: false }).limit(500);
+    const [res] = await Promise.all([
+      sb.from("items").select("*").order("created_at", { ascending: false }).limit(500),
+      loadComments().catch(() => {}),
+    ]);
+    const { data, error } = res;
     if (error) { setEmpty("收藏暫時讀不到", "網路可能不穩，重新整理頁面再試一次。"); return; }
     items = data || [];
     loaded = true;
@@ -585,7 +856,19 @@
   const addPanel = $("#addPanel");
   const fileInput = $("#file");
   let chosen = null;
+  let addCover = null;
   $("#who").value = store.get("hv-who");
+  $("#memDate").max = todayStr();
+  $("#coverPick").addEventListener("click", () => $("#coverFile").click());
+  $("#coverFile").addEventListener("change", async () => {
+    const f = $("#coverFile").files && $("#coverFile").files[0];
+    $("#coverFile").value = "";
+    if (!f) return;
+    setMsg("正在處理照片…");
+    try { addCover = await makeCover(f); $("#coverName").textContent = f.name; $("#coverClear").hidden = false; setMsg(""); }
+    catch (err) { addCover = null; $("#coverName").textContent = "還沒選照片"; $("#coverClear").hidden = true; setMsg(coverError(err), true); }
+  });
+  $("#coverClear").addEventListener("click", () => { addCover = null; $("#coverName").textContent = "還沒選照片"; $("#coverClear").hidden = true; });
 
   function openAddPanel() {
     addPanel.hidden = false;
@@ -612,6 +895,7 @@
     $("#who").value = who;
     chosen = null; fileInput.value = "";
     $("#fname").textContent = "還沒選檔案";
+    addCover = null; $("#coverName").textContent = "還沒選照片"; $("#coverClear").hidden = true;
     setMsg("");
   }
   function setMsg(t, err) { const m = $("#formMsg"); m.textContent = t; m.classList.toggle("err", !!err); }
@@ -639,6 +923,8 @@
     const note = $("#note").value.trim();
     const rawLink = $("#link").value.trim();
     const link = rawLink ? safeLink(rawLink) : null;
+    const memory_date = $("#memDate").value;
+    if (memory_date && !/^\d{4}-\d{2}-\d{2}$/.test(memory_date)) { setMsg("日期看起來不太對。", true); return; }
     if (rawLink && !link) { setMsg("連結看起來不太對，請貼上 https:// 開頭的網址。", true); return; }
     if (!chosen && !link) { setMsg("請選一個錄音檔，或貼上歌曲連結。", true); return; }
     if (chosen && chosen.size > MAX_BYTES) { setMsg("檔案超過 50MB，請剪短一點再試。", true); return; }
@@ -648,7 +934,12 @@
     const btn = $("#submit");
     btn.disabled = true;
     try {
-      let file_path = "", duration = 0;
+      let file_path = "", duration = 0, cover_path = null;
+      if (addCover) {
+        setMsg("正在上傳封面…");
+        try { cover_path = await uploadCover(addCover); }
+        catch (err) { setMsg(coverError(err), true); return; }
+      }
       if (chosen) {
         const ext = (chosen.name.match(/\.([a-z0-9]+)$/i) || [, "m4a"])[1].toLowerCase();
         const type = MIME_BY_EXT[ext] || (chosen.type && /^(audio|video)\//.test(chosen.type) ? chosen.type : "audio/mp4");
@@ -662,6 +953,8 @@
         kind, title: (title || (chosen ? chosen.name.replace(/\.[^.]+$/, "") : "一首歌")).slice(0, 80),
         note: note.slice(0, 500), link: link || "", file_path, duration, added_by: who,
       };
+      if (cover_path) row.cover_path = cover_path;
+      if (memory_date) row.memory_date = memory_date;
       const { error } = await sb.from("items").insert(row);
       if (error) { setMsg("存不進去，請再試一次。（" + (error.message || "未知錯誤") + "）", true); return; }
       resetForm();
