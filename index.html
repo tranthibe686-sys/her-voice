@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;1,400;1,500&family=Noto+Serif+TC:wght@400;600&family=Noto+Sans+TC:wght@400;500&family=DM+Mono:wght@400&display=swap">
-<link rel="stylesheet" href="css/app.css?v=2.2">
+<link rel="stylesheet" href="css/app.css?v=2.3">
 </head>
 <body>
 
@@ -146,6 +146,21 @@
             <label for="note">想說的話（選填）</label>
             <textarea id="note" maxlength="500" placeholder="寫給對方的一句話"></textarea>
           </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="memDate">回憶的日子（選填）</label>
+              <input class="text-in" id="memDate" type="date">
+            </div>
+            <div class="field">
+              <span class="lbl">封面照片（選填）</span>
+              <div class="cover-pick">
+                <button type="button" class="btn" id="coverPick">選擇照片</button>
+                <span class="fname" id="coverName">還沒選照片</span>
+                <button type="button" class="btn ghost" id="coverClear" hidden>移除</button>
+                <input type="file" id="coverFile" accept="image/*" hidden>
+              </div>
+            </div>
+          </div>
           <div class="field">
             <label for="link">歌曲連結（選填，YouTube、Spotify、StreetVoice 都可以）</label>
             <input class="text-in" id="link" type="url" inputmode="url" placeholder="https://">
@@ -171,9 +186,82 @@
     <div class="page-head">
       <p class="eyebrow">Memory</p>
       <h1 id="memTitle">我們的時間軸</h1>
-      <p class="lede">每一段聲音，依照放進來的日子排好。</p>
+      <p class="lede">每一段聲音，依照回憶的日子排好；沒填日期的，用放進來的那天。點標題可以看細節、換封面和留言。</p>
     </div>
     <div class="timeline" id="timeline"></div>
+  </section>
+
+  <!-- ONE MEMORY -->
+  <section class="view" id="view-item" data-view="item" aria-labelledby="itemTitle" hidden>
+    <button type="button" class="back" id="itemBack">← 返回</button>
+    <div class="empty" id="itemMissing" hidden>
+      <h3>找不到這段回憶</h3>
+      <p>它可能已經被刪除了。<a href="#/memory">回到時間軸</a></p>
+    </div>
+    <article class="detail" id="detail">
+      <div class="detail-art" id="detailArt"></div>
+      <div class="detail-info">
+        <p class="eyebrow" id="itemKind"></p>
+        <h1 id="itemTitle"></h1>
+        <p class="detail-meta" id="itemMeta"></p>
+        <p class="detail-note" id="itemNote" hidden></p>
+        <div class="detail-actions">
+          <button type="button" class="btn primary" id="itemPlay">播放這段</button>
+          <a class="btn" id="itemLink" target="_blank" rel="noopener noreferrer" hidden>打開歌曲連結 ↗</a>
+          <button type="button" class="btn" id="itemEditBtn">編輯回憶</button>
+        </div>
+      </div>
+    </article>
+
+    <section class="add edit" id="editPanel" hidden aria-label="編輯這段回憶">
+      <h2>編輯這段回憶</h2>
+      <form id="editForm" novalidate>
+        <div class="form-stack">
+          <div class="field">
+            <label for="editTitle">標題</label>
+            <input class="text-in" id="editTitle" maxlength="80">
+          </div>
+          <div class="field">
+            <label for="editDate">回憶的日子</label>
+            <input class="text-in" id="editDate" type="date">
+            <p class="hint" id="editHint"></p>
+          </div>
+          <div class="field">
+            <label for="editNote">描述</label>
+            <textarea id="editNote" maxlength="500" placeholder="這段聲音背後的故事"></textarea>
+          </div>
+          <div class="field">
+            <span class="lbl">封面照片</span>
+            <div class="cover-pick">
+              <span id="editCoverPreview"></span>
+              <button type="button" class="btn" id="editCoverPick">換一張照片</button>
+              <button type="button" class="btn ghost" id="editCoverRemove" hidden>移除封面</button>
+              <span class="fname" id="editCoverName"></span>
+              <input type="file" id="editCoverFile" accept="image/*" hidden>
+            </div>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn primary" id="editSave">儲存</button>
+            <button type="button" class="btn ghost" id="editCancel">取消</button>
+            <p class="msg" id="editMsg" role="status"></p>
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <section class="comments" id="comments" aria-labelledby="cmtTitle">
+      <h2 id="cmtTitle">留言 <span class="n" id="cmtCount"></span></h2>
+      <ul class="cmt-list" id="cmtList"></ul>
+      <p class="quiet" id="cmtEmpty">還沒有留言，寫下第一句吧。</p>
+      <form class="cmt-form" id="cmtForm" novalidate>
+        <input class="text-in" id="cmtWho" maxlength="20" placeholder="署名" aria-label="署名">
+        <textarea id="cmtBody" maxlength="500" placeholder="想對這段聲音說的話" aria-label="留言內容"></textarea>
+        <div class="form-actions">
+          <button type="submit" class="btn primary" id="cmtSend">留言</button>
+          <p class="msg" id="cmtMsg" role="status"></p>
+        </div>
+      </form>
+    </section>
   </section>
 
   <!-- NOTES -->
@@ -234,7 +322,7 @@
       <section class="set">
         <h2>關於</h2>
         <p class="hint">知道這個網址的人都進得來，請不要把網址轉給別人。兩個人打開看到的是同一份收藏。</p>
-        <p class="hint mono">妳的聲音 2.0 · Phase 2</p>
+        <p class="hint mono">妳的聲音 2.0 · Phase 3</p>
       </section>
     </div>
   </section>
@@ -321,6 +409,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.50.0/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
-<script src="js/app.js?v=2.2"></script>
+<script src="js/app.js?v=2.3"></script>
 </body>
 </html>
