@@ -11,6 +11,9 @@
   };
   const ICON_PLAY = '<path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/>';
   const ICON_PAUSE = '<rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="5" width="4" height="14" rx="1.2"/>';
+  const ICON_VOL = '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12"/>';
+  const ICON_VOL_LOW = '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/>';
+  const ICON_MUTED = '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/>';
   const ICON_LINK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>';
   const ICON_TRASH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4h6v3"/></svg>';
   const MAX_BYTES = 50 * 1024 * 1024;
@@ -97,39 +100,46 @@
   }
 
   // ---------- player ----------
+  // Every control exists twice (mini bar + focus mode), so they are found by data-act / js-* classes, never by id.
+  // There is still exactly one <audio> element; focus mode only shows it differently.
+  const all = (s) => $$(s);
+  const setText = (s, t) => all(s).forEach((e) => { e.textContent = t; });
+
   function setPlayIcons() {
     const playing = isPlaying();
     document.body.classList.toggle("is-playing", playing);
     $("#bigIcon").innerHTML = playing ? ICON_PAUSE : ICON_PLAY;
-    $("#toggleIcon").innerHTML = playing ? ICON_PAUSE : ICON_PLAY;
-    $("#toggle").setAttribute("aria-label", playing ? "暫停" : "播放");
+    all(".js-play-icon").forEach((s) => { s.innerHTML = playing ? ICON_PAUSE : ICON_PLAY; });
+    all('[data-act="toggle"]').forEach((b) => b.setAttribute("aria-label", playing ? "暫停" : "播放"));
     $("#bigplay").setAttribute("aria-label", current ? (playing ? "暫停" : "播放") : "隨機聽一段她的聲音");
   }
 
   function setStatus(kind, title) {
     $("#npKind").textContent = kind;
     if (title != null) $("#npTitle").textContent = title;
-    $("#miniSub").textContent = kind;
-    if (title != null) $("#miniTitle").textContent = title;
+    setText(".js-sub", kind);
+    if (title != null) setText(".js-title", title);
   }
 
   function showNowPlaying() {
     if (!current) return;
     const kindLabel = (KIND[current.kind] || KIND.voice).label;
+    const title = current.title || "沒有標題的聲音";
     $("#npKind").textContent = kindLabel;
-    $("#npTitle").textContent = current.title || "沒有標題的聲音";
+    $("#npTitle").textContent = title;
     const n = $("#npNote");
     n.textContent = current.note || "";
     n.hidden = !current.note;
-    $("#miniTitle").textContent = current.title || "沒有標題的聲音";
-    $("#miniSub").textContent = kindLabel + (current.added_by ? " · " + current.added_by : "");
-    const mc = $("#miniCover"), fresh = coverEl(current, "sm");
-    mc.style.cssText = fresh.style.cssText;
-    mc.firstElementChild.textContent = firstChar(current);
-    $("#recordChar").textContent = firstChar(current);
+    setText(".js-title", title);
+    setText(".js-sub", kindLabel + (current.added_by ? " · " + current.added_by : ""));
+    setText(".js-char", firstChar(current));
+    all(".js-note").forEach((e) => { e.textContent = current.note || ""; e.hidden = !current.note; });
+    const pair = COVERS[hash(current.id) % COVERS.length];
+    document.documentElement.style.setProperty("--now1", pair[0]);
+    document.documentElement.style.setProperty("--now2", pair[1]);
     try {
       if ("mediaSession" in navigator) {
-        navigator.mediaSession.metadata = new MediaMetadata({ title: current.title || "妳的聲音", artist: current.added_by || "", album: "妳的聲音" });
+        navigator.mediaSession.metadata = new MediaMetadata({ title, artist: current.added_by || "", album: "妳的聲音" });
       }
     } catch {}
     renderAll();
@@ -172,35 +182,48 @@
     if (!current) { shuffle(); return; }
     if (audio.paused) audio.play().catch(() => {}); else audio.pause();
   }
+  function setRepeat(on) {
+    repeat = on;
+    all('[data-act="repeat"]').forEach((b) => b.setAttribute("aria-pressed", String(repeat)));
+  }
 
+  const ACTIONS = {
+    toggle, shuffle,
+    prev: () => step(-1),
+    next: () => step(1),
+    repeat: () => setRepeat(!repeat),
+    mute: () => toggleMute(),
+    focus: () => openFocus(),
+    close: () => closeFocus(),
+  };
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-act]");
+    if (b && ACTIONS[b.dataset.act]) ACTIONS[b.dataset.act]();
+  });
   $("#bigplay").addEventListener("click", toggle);
-  $("#toggle").addEventListener("click", toggle);
-  $("#prev").addEventListener("click", () => step(-1));
-  $("#next").addEventListener("click", () => step(1));
-  ["#shuffle", "#shuffleHero", "#shuffleLib"].forEach((s) => $(s).addEventListener("click", shuffle));
-  $("#repeat").addEventListener("click", () => {
-    repeat = !repeat;
-    $("#repeat").setAttribute("aria-pressed", String(repeat));
-  });
+  ["#shuffleHero", "#shuffleLib"].forEach((s) => $(s).addEventListener("click", shuffle));
 
+  // progress (two sliders, one audio)
   let seeking = false;
-  const seek = $("#seek");
-  seek.addEventListener("input", () => {
-    seeking = true;
-    if (isFinite(audio.duration)) $("#tcur").textContent = fmtTime(seek.value / 1000 * audio.duration);
-  });
-  seek.addEventListener("change", () => {
-    if (isFinite(audio.duration)) audio.currentTime = seek.value / 1000 * audio.duration;
-    seeking = false;
+  all(".js-seek").forEach((seek) => {
+    seek.addEventListener("input", () => {
+      seeking = true;
+      if (isFinite(audio.duration)) setText(".js-tcur", fmtTime(seek.value / 1000 * audio.duration));
+    });
+    seek.addEventListener("change", () => {
+      if (isFinite(audio.duration)) audio.currentTime = seek.value / 1000 * audio.duration;
+      seeking = false;
+    });
   });
   audio.addEventListener("timeupdate", () => {
     if (seeking) return;
     const d = audio.duration;
-    $("#tcur").textContent = fmtTime(audio.currentTime);
-    seek.value = isFinite(d) && d > 0 ? Math.round(audio.currentTime / d * 1000) : 0;
+    setText(".js-tcur", fmtTime(audio.currentTime));
+    const v = isFinite(d) && d > 0 ? Math.round(audio.currentTime / d * 1000) : 0;
+    all(".js-seek").forEach((s) => { s.value = v; s.style.setProperty("--p", v / 10 + "%"); });
   });
   audio.addEventListener("loadedmetadata", () => {
-    $("#tdur").textContent = fmtTime(isFinite(audio.duration) ? audio.duration : (current && current.duration) || 0);
+    setText(".js-tdur", fmtTime(isFinite(audio.duration) ? audio.duration : (current && current.duration) || 0));
   });
   audio.addEventListener("play", () => { setPlayIcons(); renderAll(); });
   audio.addEventListener("pause", () => { setPlayIcons(); renderAll(); });
@@ -219,8 +242,72 @@
       navigator.mediaSession.setActionHandler("pause", () => audio.pause());
       navigator.mediaSession.setActionHandler("previoustrack", () => step(-1));
       navigator.mediaSession.setActionHandler("nexttrack", () => step(1));
+      navigator.mediaSession.setActionHandler("seekto", (d) => { if (d && isFinite(d.seekTime)) audio.currentTime = d.seekTime; });
     }
   } catch {}
+
+  // volume — iPhone/iPad ignore audio.volume, so the slider is hidden there and the hardware buttons are used instead
+  const volumeWorks = (() => { try { const a = document.createElement("audio"); a.volume = 0.5; return Math.abs(a.volume - 0.5) < 0.01; } catch { return false; } })();
+  let lastVolume = 1;
+  function setVolume(v, save) {
+    v = Math.min(1, Math.max(0, v));
+    audio.volume = v;
+    audio.muted = v === 0;
+    if (v > 0) lastVolume = v;
+    all(".js-vol").forEach((r) => { r.value = Math.round(v * 100); r.style.setProperty("--p", Math.round(v * 100) + "%"); });
+    all('[data-act="mute"]').forEach((b) => {
+      b.setAttribute("aria-label", v === 0 ? "取消靜音" : "靜音");
+      b.querySelector("svg").innerHTML = v === 0 ? ICON_MUTED : v < 0.5 ? ICON_VOL_LOW : ICON_VOL;
+    });
+    if (save) store.set("hv-volume", String(v));
+  }
+  function toggleMute() { setVolume(audio.volume > 0 && !audio.muted ? 0 : (lastVolume || 1), true); }
+  if (volumeWorks) {
+    const saved = parseFloat(store.get("hv-volume"));
+    setVolume(isFinite(saved) ? saved : 1, false);
+    all(".js-vol").forEach((r) => r.addEventListener("input", () => setVolume(r.value / 100, true)));
+  } else {
+    all(".js-vol-wrap").forEach((w) => { w.hidden = true; });
+    all(".js-vol-hint").forEach((w) => { w.hidden = false; });
+  }
+
+  // focus listening mode
+  const focusEl = $("#focus");
+  let focusReturn = null;
+  function openFocus() {
+    if (!focusEl.hidden) return;
+    focusReturn = document.activeElement;
+    focusEl.hidden = false;
+    document.body.classList.add("focus-open");
+    requestAnimationFrame(() => focusEl.classList.add("in"));
+    $("#closeFocus").focus({ preventScroll: true });
+  }
+  function closeFocus() {
+    if (focusEl.hidden) return;
+    focusEl.classList.remove("in");
+    document.body.classList.remove("focus-open");
+    const done = () => { focusEl.hidden = true; };
+    if (reduce.matches) done(); else setTimeout(done, 300);
+    if (focusReturn && focusReturn.focus) focusReturn.focus({ preventScroll: true });
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !focusEl.hidden) { closeFocus(); return; }
+    const t = e.target;
+    const typing = t && (/^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(t.tagName) || t.isContentEditable);
+    if ((e.key === " " || e.code === "Space") && !typing && !e.metaKey && !e.ctrlKey) { e.preventDefault(); toggle(); }
+    if (!focusEl.hidden && !typing && isFinite(audio.duration)) {
+      if (e.key === "ArrowRight") audio.currentTime = Math.min(audio.duration, audio.currentTime + 10);
+      if (e.key === "ArrowLeft") audio.currentTime = Math.max(0, audio.currentTime - 10);
+    }
+  });
+  // keep keyboard focus inside the focus-mode dialog
+  focusEl.addEventListener("keydown", (e) => {
+    if (e.key !== "Tab") return;
+    const f = Array.from(focusEl.querySelectorAll("button, input")).filter((x) => !x.closest("[hidden]"));
+    if (!f.length) return;
+    if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+    else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+  });
 
   // ---------- routing ----------
   function parseRoute() {
