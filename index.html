@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;1,400;1,500&family=Noto+Serif+TC:wght@400;600&family=Noto+Sans+TC:wght@400;500&family=DM+Mono:wght@400&display=swap">
-<link rel="stylesheet" href="css/app.css?v=2.1">
+<link rel="stylesheet" href="css/app.css?v=2.2">
 </head>
 <body>
 
@@ -66,9 +66,9 @@
         </div>
       </div>
       <div class="record-wrap">
-        <div class="sleeve" aria-hidden="true"></div>
+        <div class="sleeve now-cover" aria-hidden="true"></div>
         <div class="record" id="record" aria-hidden="true">
-          <div class="record-label"><span id="recordChar">聲</span></div>
+          <div class="record-label now-label"><span class="js-char">聲</span></div>
         </div>
         <button class="record-btn" id="bigplay" aria-label="隨機聽一段她的聲音">
           <svg id="bigIcon" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>
@@ -234,32 +234,42 @@
       <section class="set">
         <h2>關於</h2>
         <p class="hint">知道這個網址的人都進得來，請不要把網址轉給別人。兩個人打開看到的是同一份收藏。</p>
-        <p class="hint mono">妳的聲音 2.0 · Phase 1</p>
+        <p class="hint mono">妳的聲音 2.0 · Phase 2</p>
       </section>
     </div>
   </section>
 </main>
 
 <div class="dock">
-  <div class="mini" id="mini" aria-label="播放器">
+  <div class="mini" id="mini" role="region" aria-label="播放器">
     <div class="mini-seek">
-      <span id="tcur">0:00</span>
-      <input type="range" id="seek" min="0" max="1000" value="0" step="1" aria-label="播放進度">
-      <span id="tdur">0:00</span>
+      <span class="js-tcur">0:00</span>
+      <input type="range" class="js-seek" min="0" max="1000" value="0" step="1" aria-label="播放進度">
+      <span class="js-tdur">0:00</span>
     </div>
-    <div class="mini-now">
-      <div class="cover sm" id="miniCover" aria-hidden="true"><span>聲</span></div>
-      <div class="mini-text">
-        <p class="mini-title" id="miniTitle">還沒播放</p>
-        <p class="mini-sub" id="miniSub">按播放，隨機聽一段</p>
-      </div>
-    </div>
+    <button class="mini-now" data-act="focus" aria-label="打開專注聆聽">
+      <span class="mini-art" aria-hidden="true">
+        <span class="disc"><span class="disc-label"></span></span>
+        <span class="cover sm now-cover"><span class="js-char">聲</span></span>
+      </span>
+      <span class="mini-text">
+        <span class="mini-title js-title">還沒播放</span>
+        <span class="mini-sub js-sub">按播放，隨機聽一段</span>
+      </span>
+    </button>
     <div class="mini-ctrls">
-      <button class="icon-btn hide-sm" id="shuffle" aria-label="隨機換一段"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M4 20L21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg></button>
-      <button class="icon-btn" id="prev" aria-label="上一段"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 6.2v11.6a1 1 0 0 1-1.52.85L9.5 13.2a1.4 1.4 0 0 1 0-2.4l8.98-5.45A1 1 0 0 1 20 6.2z"/></svg></button>
-      <button class="icon-btn play" id="toggle" aria-label="播放"><svg id="toggleIcon" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg></button>
-      <button class="icon-btn" id="next" aria-label="下一段"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 6.2v11.6a1 1 0 0 0 1.52.85l8.98-5.45a1.4 1.4 0 0 0 0-2.4L5.52 5.35A1 1 0 0 0 4 6.2z"/></svg></button>
-      <button class="icon-btn" id="repeat" aria-pressed="false" aria-label="單曲重複"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/></svg></button>
+      <button class="icon-btn hide-sm" data-act="shuffle" aria-label="隨機換一段"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M4 20L21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg></button>
+      <button class="icon-btn" data-act="prev" aria-label="上一段"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 6.2v11.6a1 1 0 0 1-1.52.85L9.5 13.2a1.4 1.4 0 0 1 0-2.4l8.98-5.45A1 1 0 0 1 20 6.2z"/></svg></button>
+      <button class="icon-btn play" data-act="toggle" aria-label="播放"><svg class="js-play-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg></button>
+      <button class="icon-btn" data-act="next" aria-label="下一段"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 6.2v11.6a1 1 0 0 0 1.52.85l8.98-5.45a1.4 1.4 0 0 0 0-2.4L5.52 5.35A1 1 0 0 0 4 6.2z"/></svg></button>
+      <button class="icon-btn" data-act="repeat" aria-pressed="false" aria-label="單曲重複"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/><text x="12" y="15.5" font-size="7" text-anchor="middle" fill="currentColor" stroke="none" font-family="DM Mono, monospace">1</text></svg></button>
+    </div>
+    <div class="mini-side">
+      <div class="vol js-vol-wrap">
+        <button class="icon-btn" data-act="mute" aria-label="靜音"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12"/></svg></button>
+        <input type="range" class="js-vol" min="0" max="100" value="100" aria-label="音量">
+      </div>
+      <button class="icon-btn" data-act="focus" aria-label="專注聆聽"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M10 20H4v-6M20 4l-6 6M4 20l6-6"/></svg></button>
     </div>
   </div>
   <nav class="tabbar" aria-label="頁面">
@@ -271,10 +281,46 @@
   </nav>
 </div>
 
+<div class="focus" id="focus" hidden role="dialog" aria-modal="true" aria-labelledby="focusTitle">
+  <div class="focus-in">
+    <div class="focus-top">
+      <p class="eyebrow">Now playing</p>
+      <button class="icon-btn" id="closeFocus" data-act="close" aria-label="收起專注聆聽"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+    </div>
+    <div class="focus-body">
+      <div class="focus-art" aria-hidden="true">
+        <div class="focus-sleeve now-cover"><span class="js-char">聲</span></div>
+        <div class="record focus-record"><div class="record-label now-label"><span class="js-char">聲</span></div></div>
+      </div>
+      <div class="focus-info">
+        <p class="np-kind js-sub">還沒播放</p>
+        <h2 class="focus-title js-title" id="focusTitle">按播放，隨機聽一段</h2>
+        <p class="focus-note js-note" hidden></p>
+        <div class="focus-seek">
+          <input type="range" class="js-seek" min="0" max="1000" value="0" step="1" aria-label="播放進度">
+          <div class="focus-times"><span class="js-tcur">0:00</span><span class="js-tdur">0:00</span></div>
+        </div>
+        <div class="focus-ctrls">
+          <button class="icon-btn" data-act="shuffle" aria-label="隨機換一段"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M4 20L21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg></button>
+          <button class="icon-btn lg" data-act="prev" aria-label="上一段"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 6.2v11.6a1 1 0 0 1-1.52.85L9.5 13.2a1.4 1.4 0 0 1 0-2.4l8.98-5.45A1 1 0 0 1 20 6.2z"/></svg></button>
+          <button class="icon-btn play xl" data-act="toggle" aria-label="播放"><svg class="js-play-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg></button>
+          <button class="icon-btn lg" data-act="next" aria-label="下一段"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 6.2v11.6a1 1 0 0 0 1.52.85l8.98-5.45a1.4 1.4 0 0 0 0-2.4L5.52 5.35A1 1 0 0 0 4 6.2z"/></svg></button>
+          <button class="icon-btn" data-act="repeat" aria-pressed="false" aria-label="單曲重複"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/><text x="12" y="15.5" font-size="7" text-anchor="middle" fill="currentColor" stroke="none" font-family="DM Mono, monospace">1</text></svg></button>
+        </div>
+        <div class="vol focus-vol js-vol-wrap">
+          <button class="icon-btn" data-act="mute" aria-label="靜音"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12"/></svg></button>
+          <input type="range" class="js-vol" min="0" max="100" value="100" aria-label="音量">
+        </div>
+        <p class="hint js-vol-hint" hidden>用手機側邊的音量鍵調整音量。</p>
+      </div>
+    </div>
+  </div>
+</div>
+
 <audio id="audio" preload="metadata"></audio>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.50.0/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
-<script src="js/app.js?v=2.1"></script>
+<script src="js/app.js?v=2.2"></script>
 </body>
 </html>
