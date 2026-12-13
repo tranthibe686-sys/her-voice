@@ -1,6 +1,7 @@
-// 妳的聲音 2.0 — Phase 3
+// 妳的聲音 2.0 — Phase 4
 // One page, views switched by the URL hash (#/home … #/item/<id>). The single <audio> element lives outside the views,
-// so changing pages never interrupts playback. Data: the `items` table (+ cover_path, memory_date since Phase 3), the `comments` table, and the `voices` bucket.
+// so changing pages never interrupts playback. Data: `items` (+ cover_path, memory_date, deleted_at), `comments`, `favorites`, `playlists`, `playlist_items`, `notes`, and the `voices` bucket.
+// Deleting moves things to 最近刪除 (deleted_at); only rows already there can be removed for good.
 (() => {
   const $ = (s) => document.querySelector(s);
   const $$ = (s) => Array.from(document.querySelectorAll(s));
@@ -37,14 +38,22 @@
   };
 
   let sb = null;
-  let items = [];
+  let items = [];        // everything not in the trash
+  let trashed = [];      // items moved to 最近刪除
   let comments = [];
+  let favorites = [];
+  let playlists = [];
+  let plItems = [];
+  let paperNotes = [];
+  let playlistId = null; // the playlist shown in the library, if any
   let loaded = false;
   let filter = "all";
   let current = null;
   let repeat = false;
   let confirmingId = null;
   let confirmingCmt = null;
+  let confirmingNote = null;
+  let confirmingPurge = null;
 
   const audio = $("#audio");
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -67,7 +76,14 @@
   };
   const playable = (it) => !!it.file_path;
   const srcOf = (it) => sb.storage.from(BUCKET).getPublicUrl(it.file_path).data.publicUrl;
-  const visible = () => filter === "all" ? items : items.filter((i) => i.kind === filter);
+  const me = () => store.get("hv-who").trim().slice(0, 20);
+  const isFav = (it) => !!it && favorites.some((f) => f.item_id === it.id && f.who === me());
+  const plOf = (pid) => plItems.filter((p) => p.playlist_id === pid).sort((a, b) => a.position - b.position || new Date(a.added_at) - new Date(b.added_at));
+  const visible = () => {
+    if (playlistId) { const byId = new Map(items.map((i) => [i.id, i])); return plOf(playlistId).map((p) => byId.get(p.item_id)).filter(Boolean); }
+    if (filter === "hearts") return items.filter(isFav);
+    return filter === "all" ? items : items.filter((i) => i.kind === filter);
+  };
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const isPlaying = () => !audio.paused && !audio.ended;
   const isCur = (it) => !!current && current.id === it.id;
@@ -222,6 +238,7 @@
     repeat: () => setRepeat(!repeat),
     mute: () => toggleMute(),
     focus: () => openFocus(),
+    fav: () => toggleFav(current),
     close: () => closeFocus(),
   };
   document.addEventListener("click", (e) => {
@@ -383,21 +400,27 @@
     renderNotes();
     renderStats();
     renderDetail();
+    renderPaperNotes();
+    renderTrash();
+    renderFavButtons();
   }
 
   // LIBRARY
   $$("#filters button").forEach((b) => {
     b.addEventListener("click", () => {
       filter = b.dataset.f;
+      playlistId = null;
+      closePlForm();
       $$("#filters button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
       renderList();
     });
   });
 
   function renderList() {
-    const counts = { all: items.length, voice: 0, cover: 0, fav: 0 };
+    const counts = { all: items.length, voice: 0, cover: 0, fav: 0, hearts: items.filter(isFav).length };
     items.forEach((i) => { if (counts[i.kind] != null) counts[i.kind]++; });
     Object.keys(counts).forEach((k) => { $("#n-" + k).textContent = counts[k]; });
+    renderPlaylists();
 
     const list = $("#list");
     list.textContent = "";
@@ -406,6 +429,8 @@
     $("#empty").hidden = v.length > 0;
     if (!v.length) {
       if (!items.length) setEmpty("這裡還很安靜", "放一段錄音、一首她唱的歌，或一首喜歡的歌進來。放進來之後，你們兩個打開都會看到。");
+      else if (playlistId) setEmpty("這個歌單還是空的", "打開任何一段聲音的詳情頁，按「加入歌單」。");
+      else if (filter === "hearts") setEmpty("還沒有最愛", "在喜歡的聲音旁邊按一下愛心 ♡，就會收進這裡。" + (me() ? "" : "（愛心會記在「我的」裡填的署名下。）"));
       else setEmpty("這一類還沒有東西", "換一個分類看看，或放一段新的進來。");
     }
     const playing = isPlaying();
@@ -446,12 +471,29 @@
       li.append(body);
 
       const side = el("div", "item-side");
+      if (playlistId) {
+        const idx = v.indexOf(it);
+        const row = el("div", "pl-move");
+        const up = el("button", null, "↑"); up.setAttribute("aria-label", "往上移 " + (it.title || "")); up.disabled = idx === 0;
+        const down = el("button", null, "↓"); down.setAttribute("aria-label", "往下移 " + (it.title || "")); down.disabled = idx === v.length - 1;
+        const out = el("button", "pl-out", "移出");
+        out.setAttribute("aria-label", "從歌單移出 " + (it.title || ""));
+        up.addEventListener("click", () => movePl(it, -1));
+        down.addEventListener("click", () => movePl(it, 1));
+        out.addEventListener("click", () => removeFromPl(it));
+        row.append(up, down, out);
+        side.append(row);
+        li.append(side);
+        list.append(li);
+        continue;
+      }
+      side.append(heartEl(it));
       if (confirmingId === it.id) {
         const c = el("div", "confirm");
         c.append(el("span", null, "刪掉這段？"));
         const yes = el("button", "yes", "刪除");
         const no = el("button", null, "留著");
-        yes.addEventListener("click", () => removeItem(it));
+        yes.addEventListener("click", () => trashItem(it));
         no.addEventListener("click", () => { confirmingId = null; renderList(); });
         c.append(yes, no);
         side.append(c);
@@ -557,6 +599,7 @@
     $("#detail").hidden = !it;
     $("#comments").hidden = !it;
     $("#itemMissing").hidden = !!it || !loaded;
+    if (!it && loaded) $("#itemMissing p").firstChild.textContent = trashed.some((x) => x.id === itemId) ? "它在「最近刪除」裡，可以到「我的」還原。" : "它可能已經被刪除了。";
     if (!it) { if (loaded) $("#editPanel").hidden = true; return; }
     document.title = (it.title || "回憶") + " · 妳的聲音";
     const art = $("#detailArt");
@@ -580,6 +623,22 @@
     const l = $("#itemLink");
     l.hidden = !link;
     if (link) l.href = link;
+    const who = favorites.filter((f) => f.item_id === it.id).map((f) => f.who || "沒有署名的人");
+    $("#itemFavBy").hidden = !who.length;
+    $("#itemFavBy").textContent = who.length ? "♥ " + who.join("、") + " 的最愛" : "";
+    const inPls = playlists.filter((p) => plItems.some((x) => x.playlist_id === p.id && x.item_id === it.id));
+    $("#itemPls").hidden = !inPls.length;
+    $("#itemPls").textContent = inPls.length ? "在歌單：" + inPls.map((p) => p.name).join("、") : "";
+    const sel = $("#plSelect");
+    const keep = sel.value;
+    sel.textContent = "";
+    const avail = playlists.filter((p) => !inPls.includes(p));
+    if (!playlists.length) { const o = el("option", null, "還沒有歌單，到「收藏」建立"); o.value = ""; sel.append(o); }
+    else if (!avail.length) { const o = el("option", null, "已經在所有歌單裡"); o.value = ""; sel.append(o); }
+    avail.forEach((p) => { const o = el("option", null, p.name); o.value = p.id; sel.append(o); });
+    if (avail.some((p) => p.id === keep)) sel.value = keep;
+    $("#plAdd").disabled = !avail.length;
+    renderFavButtons();
     renderComments(it);
   }
   $("#itemPlay").addEventListener("click", () => { const it = detailItem(); if (it) activate(it); });
@@ -799,6 +858,8 @@
     store.set("hv-who", whoDefault.value.trim().slice(0, 20));
     $("#who").value = whoDefault.value.trim().slice(0, 20);
     $("#cmtWho").value = whoDefault.value.trim().slice(0, 20);
+    $("#noteWho").value = whoDefault.value.trim().slice(0, 20);
+    renderAll();
     clearTimeout(whoTimer);
     $("#whoSaved").textContent = "已儲存";
     whoTimer = setTimeout(() => { $("#whoSaved").textContent = ""; }, 1500);
@@ -831,26 +892,358 @@
     const { data, error } = await sb.from("comments").select("*").order("created_at", { ascending: true }).limit(2000);
     if (!error) comments = data || [];
   }
+  // the Phase 4 tables; if one cannot be read the rest of the site still works
+  async function loadExtras() {
+    const q = (t, order) => sb.from(t).select("*").order(order, { ascending: true }).limit(5000)
+      .then((r) => (r.error ? null : r.data || []), () => null);
+    const [f, p, pi, n] = await Promise.all([q("favorites", "created_at"), q("playlists", "created_at"), q("playlist_items", "position"), q("notes", "created_at")]);
+    if (f) favorites = f;
+    if (p) playlists = p;
+    if (pi) plItems = pi;
+    if (n) paperNotes = n;
+    if (playlistId && !playlists.some((x) => x.id === playlistId)) playlistId = null;
+  }
   async function load() {
     const [res] = await Promise.all([
-      sb.from("items").select("*").order("created_at", { ascending: false }).limit(500),
+      sb.from("items").select("*").order("created_at", { ascending: false }).limit(1000),
       loadComments().catch(() => {}),
+      loadExtras().catch(() => {}),
     ]);
     const { data, error } = res;
     if (error) { setEmpty("收藏暫時讀不到", "網路可能不穩，重新整理頁面再試一次。"); return; }
-    items = data || [];
+    trashed = (data || []).filter((i) => i.deleted_at);
+    items = (data || []).filter((i) => !i.deleted_at);
     loaded = true;
     if (current) { const fresh = items.find((i) => i.id === current.id); if (fresh) current = fresh; }
     renderAll();
   }
 
-  async function removeItem(it) {
-    confirmingId = null;
-    const { error } = await sb.from("items").delete().eq("id", it.id);
-    if (error) { setEmpty("刪除失敗了", "請稍後再試一次。"); return; }
-    if (current && current.id === it.id) audio.pause();
-    await load();
+  // ---------- toast (with undo) ----------
+  let toastTimer = 0;
+  let toastUndo = null;
+  function toast(text, undo) {
+    $("#toastText").textContent = text;
+    toastUndo = undo || null;
+    $("#toastUndo").hidden = !undo;
+    $("#toast").hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { $("#toast").hidden = true; toastUndo = null; }, undo ? 7000 : 3500);
   }
+  $("#toastUndo").addEventListener("click", () => {
+    const f = toastUndo;
+    $("#toast").hidden = true; toastUndo = null; clearTimeout(toastTimer);
+    if (f) f();
+  });
+  const shortTitle = (t) => { const a = Array.from(t || "沒有標題的聲音"); return a.length > 14 ? a.slice(0, 14).join("") + "…" : a.join(""); };
+
+  // ---------- trash: items and notes are moved to 最近刪除 first ----------
+  async function setDeleted(table, id, value) {
+    const { data, error } = await sb.from(table).update({ deleted_at: value }).eq("id", id).select("id");
+    return !error && data && data.length > 0;
+  }
+  async function trashItem(it) {
+    confirmingId = null;
+    if (!(await setDeleted("items", it.id, new Date().toISOString()))) { toast("刪除沒有成功，請稍後再試一次。"); renderList(); return; }
+    if (isCur(it)) audio.pause();
+    await load();
+    toast("「" + shortTitle(it.title) + "」移到最近刪除了", () => restore("items", it.id));
+  }
+  async function restore(table, id) {
+    if (!(await setDeleted(table, id, null))) { toast("還原沒有成功，請再試一次。"); return; }
+    await load();
+    toast("還原了 ♡");
+  }
+  async function purge(table, id) {
+    confirmingPurge = null;
+    const { error } = await sb.from(table).delete().eq("id", id);
+    if (error) { toast("永久刪除沒有成功，請再試一次。"); renderTrash(); return; }
+    await load();
+    toast("已永久刪除");
+  }
+  function renderTrash() {
+    const ul = $("#trash");
+    ul.textContent = "";
+    const rows = trashed.map((it) => ({ table: "items", id: it.id, kind: "聲音", text: it.title || "沒有標題的聲音", at: it.deleted_at }))
+      .concat(paperNotes.filter((n) => n.deleted_at).map((n) => ({ table: "notes", id: n.id, kind: "紙條", text: n.body, at: n.deleted_at })))
+      .sort((a, b) => new Date(b.at) - new Date(a.at));
+    $("#trashEmpty").hidden = rows.length > 0 || !loaded;
+    for (const r of rows) {
+      const li = el("li", "trash-row");
+      const t = el("div", "trash-text");
+      t.append(el("span", "chip", r.kind), el("p", null, r.text), el("span", "trash-when", fmtDate(r.at) + " 刪除"));
+      const act = el("div", "trash-act");
+      const key = r.table + ":" + r.id;
+      if (confirmingPurge === key) {
+        const c = el("div", "confirm");
+        c.append(el("span", null, "永久刪除？救不回來了"));
+        const yes = el("button", "yes", "永久刪除");
+        const no = el("button", null, "取消");
+        yes.addEventListener("click", () => purge(r.table, r.id));
+        no.addEventListener("click", () => { confirmingPurge = null; renderTrash(); });
+        c.append(yes, no);
+        act.append(c);
+      } else {
+        const back = el("button", "btn", "還原");
+        const del = el("button", "btn ghost danger", "永久刪除");
+        back.addEventListener("click", () => restore(r.table, r.id));
+        del.addEventListener("click", () => { confirmingPurge = key; renderTrash(); });
+        act.append(back, del);
+      }
+      li.append(t, act);
+      ul.append(li);
+    }
+  }
+
+  // ---------- favorites (one heart per 署名) ----------
+  function heartEl(it) {
+    const b = el("button", "heart" + (isFav(it) ? " on" : ""), isFav(it) ? "♥" : "♡");
+    b.setAttribute("aria-pressed", String(isFav(it)));
+    b.setAttribute("aria-label", (isFav(it) ? "取消最愛 " : "加入最愛 ") + (it.title || ""));
+    b.addEventListener("click", () => toggleFav(it));
+    return b;
+  }
+  function renderFavButtons() {
+    const on = isFav(current);
+    all(".js-fav").forEach((b) => {
+      b.hidden = !current;
+      b.textContent = on ? "♥" : "♡";
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
+      b.setAttribute("aria-label", on ? "取消最愛" : "加入最愛");
+    });
+    const it = detailItem();
+    const f = $("#itemFav");
+    if (it) {
+      const o = isFav(it);
+      f.textContent = o ? "♥ 最愛" : "♡ 最愛";
+      f.classList.toggle("on", o);
+      f.setAttribute("aria-pressed", String(o));
+    }
+  }
+  let favBusy = false;
+  async function toggleFav(it) {
+    if (!sb || !it || favBusy) return;
+    favBusy = true;
+    const mine = favorites.find((f) => f.item_id === it.id && f.who === me());
+    try {
+      if (mine) {
+        favorites = favorites.filter((f) => f !== mine);
+        renderAll();
+        const { error } = await sb.from("favorites").delete().eq("item_id", it.id).eq("who", me());
+        if (error) toast("沒有成功，請再試一次。");
+      } else {
+        const row = { item_id: it.id, who: me() };
+        favorites = favorites.concat([Object.assign({ id: "pending" }, row)]);
+        renderAll();
+        const { error } = await sb.from("favorites").insert(row);
+        if (error && error.code !== "23505") toast("沒有成功，請再試一次。");
+      }
+      await loadExtras();
+    } finally { favBusy = false; renderAll(); }
+  }
+  $("#itemFav").addEventListener("click", () => toggleFav(detailItem()));
+
+  // ---------- playlists ----------
+  let plMode = "create";
+  function renderPlaylists() {
+    const chips = $("#plChips");
+    chips.textContent = "";
+    for (const p of playlists) {
+      const b = el("button", "pl-chip");
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(p.id === playlistId));
+      b.append(document.createTextNode(p.name), el("span", "n", String(plOf(p.id).filter((x) => items.some((i) => i.id === x.item_id)).length)));
+      b.addEventListener("click", () => openPlaylist(p.id === playlistId ? null : p.id));
+      chips.append(b);
+    }
+    const p = playlists.find((x) => x.id === playlistId);
+    $("#plHead").hidden = !p;
+    if (p) {
+      $("#plTitle").textContent = p.name;
+      const n = visible().length;
+      $("#plHint").textContent = n ? n + " 段聲音" + (p.created_by ? " · " + p.created_by + " 建立的" : "") : "在任何一段聲音的詳情頁按「加入歌單」，就會出現在這裡。";
+      $("#plPlay").disabled = !visible().some(playable);
+    }
+  }
+  function openPlaylist(id) {
+    playlistId = id;
+    $("#plConfirm").hidden = true;
+    closePlForm();
+    $$("#filters button").forEach((x) => x.setAttribute("aria-pressed", String(!id && x.dataset.f === filter)));
+    renderList();
+  }
+  function openPlForm(mode) {
+    plMode = mode;
+    const p = playlists.find((x) => x.id === playlistId);
+    $("#plName").value = mode === "rename" && p ? p.name : "";
+    $("#plSave").textContent = mode === "rename" ? "改名" : "建立";
+    $("#plMsg").textContent = "";
+    $("#plForm").hidden = false;
+    $("#plName").focus();
+  }
+  function closePlForm() { $("#plForm").hidden = true; }
+  $("#plNew").addEventListener("click", () => openPlForm("create"));
+  $("#plRename").addEventListener("click", () => openPlForm("rename"));
+  $("#plCancel").addEventListener("click", closePlForm);
+  $("#plForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = $("#plName").value.trim().slice(0, 40);
+    const m = $("#plMsg");
+    m.classList.remove("err");
+    if (!name) { m.textContent = "幫歌單取個名字吧。"; m.classList.add("err"); return; }
+    $("#plSave").disabled = true;
+    try {
+      if (plMode === "rename" && playlistId) {
+        const { error } = await sb.from("playlists").update({ name }).eq("id", playlistId);
+        if (error) { m.textContent = "沒有改成功，請再試一次。"; m.classList.add("err"); return; }
+      } else {
+        const { data, error } = await sb.from("playlists").insert({ name, created_by: me() }).select("id").single();
+        if (error) { m.textContent = "沒有建立成功，請再試一次。"; m.classList.add("err"); return; }
+        playlistId = data.id;
+      }
+      closePlForm();
+      await loadExtras();
+      openPlaylist(playlistId);
+    } finally { $("#plSave").disabled = false; }
+  });
+  $("#plPlay").addEventListener("click", () => { const q = visible().filter(playable); if (q.length) play(q[0]); });
+  $("#plDelete").addEventListener("click", () => { $("#plConfirm").hidden = false; });
+  $("#plConfirmNo").addEventListener("click", () => { $("#plConfirm").hidden = true; });
+  $("#plConfirmYes").addEventListener("click", async () => {
+    const id = playlistId;
+    $("#plConfirm").hidden = true;
+    const { error } = await sb.from("playlists").delete().eq("id", id);
+    if (error) { toast("刪除歌單沒有成功，請再試一次。"); return; }
+    playlistId = null;
+    await loadExtras();
+    openPlaylist(null);
+    toast("歌單刪除了");
+  });
+  async function movePl(it, dir) {
+    const rows = plOf(playlistId).filter((x) => items.some((i) => i.id === x.item_id));
+    const i = rows.findIndex((x) => x.item_id === it.id), j = i + dir;
+    if (i < 0 || j < 0 || j >= rows.length) return;
+    [rows[i], rows[j]] = [rows[j], rows[i]];
+    const changed = rows.map((r, k) => ({ r, k })).filter(({ r, k }) => r.position !== k);
+    changed.forEach(({ r, k }) => { r.position = k; });
+    renderList();
+    const res = await Promise.all(changed.map(({ r, k }) => sb.from("playlist_items").update({ position: k }).eq("id", r.id)));
+    if (res.some((x) => x.error)) toast("排序沒有存好，請再試一次。");
+    await loadExtras();
+    renderList();
+  }
+  async function removeFromPl(it) {
+    const row = plOf(playlistId).find((x) => x.item_id === it.id);
+    if (!row) return;
+    const { error } = await sb.from("playlist_items").delete().eq("id", row.id);
+    if (error) { toast("沒有移出成功，請再試一次。"); return; }
+    await loadExtras();
+    renderAll();
+    toast("從歌單移出了", async () => {
+      await sb.from("playlist_items").insert({ playlist_id: row.playlist_id, item_id: row.item_id, position: row.position });
+      await loadExtras(); renderAll();
+    });
+  }
+  $("#plAdd").addEventListener("click", async () => {
+    const it = detailItem(), pid = $("#plSelect").value;
+    const m = $("#plAddMsg");
+    if (!it || !pid) return;
+    $("#plAdd").disabled = true;
+    const pos = plOf(pid).reduce((mx, x) => Math.max(mx, x.position + 1), 0);
+    const { error } = await sb.from("playlist_items").insert({ playlist_id: pid, item_id: it.id, position: pos });
+    m.textContent = error && error.code !== "23505" ? "沒有加成功，請再試一次。" : "加好了 ♡";
+    setTimeout(() => { m.textContent = ""; }, 2500);
+    await loadExtras();
+    renderAll();
+  });
+
+  // ---------- notes (paper notes between the two of you) ----------
+  function renderPaperNotes() {
+    const wrap = $("#paperNotes");
+    wrap.textContent = "";
+    if (!loaded) return;
+    const list = paperNotes.filter((n) => !n.deleted_at).slice().reverse();
+    $("#paperEmpty").hidden = list.length > 0;
+    for (const n of list) {
+      const card = el("article", "note-card paper");
+      card.append(el("blockquote", null, n.body));
+      const f = el("footer");
+      f.append(el("span", null, (n.author || "沒有署名") + " · " + fmtDate(n.created_at)));
+      if (confirmingNote === n.id) {
+        const c = el("div", "confirm");
+        const yes = el("button", "yes", "刪除");
+        const no = el("button", null, "留著");
+        yes.addEventListener("click", () => trashNote(n));
+        no.addEventListener("click", () => { confirmingNote = null; renderPaperNotes(); });
+        c.append(el("span", null, "刪掉這張？"), yes, no);
+        f.append(c);
+      } else {
+        const d = el("button", "note-del", "刪除");
+        d.setAttribute("aria-label", "刪除這張紙條");
+        d.addEventListener("click", () => { confirmingNote = n.id; renderPaperNotes(); });
+        f.append(d);
+      }
+      card.append(f);
+      wrap.append(card);
+    }
+  }
+  async function trashNote(n) {
+    confirmingNote = null;
+    if (!(await setDeleted("notes", n.id, new Date().toISOString()))) { toast("刪除沒有成功，請稍後再試一次。"); renderPaperNotes(); return; }
+    await load();
+    toast("紙條移到最近刪除了", () => restore("notes", n.id));
+  }
+  $("#noteWho").value = store.get("hv-who");
+  $("#noteForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!sb) return;
+    const author = $("#noteWho").value.trim().slice(0, 20);
+    const body = $("#noteBody").value.trim().slice(0, 1000);
+    const m = $("#noteMsg");
+    m.classList.remove("err");
+    if (!body) { m.textContent = "先寫點什麼吧。"; m.classList.add("err"); return; }
+    $("#noteSend").disabled = true;
+    try {
+      const { error } = await sb.from("notes").insert({ author, body });
+      if (error) { m.textContent = "紙條沒有送出，請再試一次。"; m.classList.add("err"); return; }
+      if (author) store.set("hv-who", author);
+      $("#noteBody").value = "";
+      m.textContent = "放好了 ♡";
+      setTimeout(() => { m.textContent = ""; }, 2500);
+      await loadExtras();
+      renderAll();
+    } finally { $("#noteSend").disabled = false; }
+  });
+
+  // ---------- backup ----------
+  $("#backupBtn").addEventListener("click", async () => {
+    if (!sb) return;
+    const btn = $("#backupBtn"), m = $("#backupMsg");
+    btn.disabled = true;
+    m.textContent = "正在整理…";
+    try {
+      const out = { app: "妳的聲音", exported_at: new Date().toISOString(), note: "音檔和封面照片放在 Supabase 的 voices 儲存空間，網址在 audio_url、cover_url。", tables: {} };
+      for (const t of ["items", "comments", "favorites", "playlists", "playlist_items", "notes"]) {
+        const { data, error } = await sb.from(t).select("*").limit(10000);
+        out.tables[t] = error ? { error: error.message } : data;
+      }
+      if (Array.isArray(out.tables.items)) {
+        out.tables.items = out.tables.items.map((it) => Object.assign({}, it, {
+          audio_url: it.file_path ? srcOf(it) : null,
+          cover_url: it.cover_path ? coverUrl(it) : null,
+        }));
+      }
+      const blob = new Blob([JSON.stringify(out, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "妳的聲音-備份-" + todayStr() + ".json";
+      document.body.append(a);
+      a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      m.textContent = "下載好了（" + (out.tables.items.length || 0) + " 段聲音）";
+    } catch { m.textContent = "備份沒有成功，請再試一次。"; }
+    finally { btn.disabled = false; }
+  });
 
   // ---------- add form ----------
   const addPanel = $("#addPanel");
@@ -961,6 +1354,7 @@
       setMsg("放好了 ♡");
       addPanel.hidden = true; $("#openAdd").hidden = false;
       filter = "all";
+      playlistId = null;
       $$("#filters button").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.f === "all")));
       await load();
     } catch (err) {
