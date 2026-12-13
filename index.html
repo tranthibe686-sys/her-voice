@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;1,400;1,500&family=Noto+Serif+TC:wght@400;600&family=Noto+Sans+TC:wght@400;500&family=DM+Mono:wght@400&display=swap">
-<link rel="stylesheet" href="css/app.css?v=2.3">
+<link rel="stylesheet" href="css/app.css?v=2.4">
 </head>
 <body>
 
@@ -106,10 +106,36 @@
         <button data-f="voice" aria-pressed="false">錄音<span class="n" id="n-voice">0</span></button>
         <button data-f="cover" aria-pressed="false">她唱的<span class="n" id="n-cover">0</span></button>
         <button data-f="fav" aria-pressed="false">喜歡的歌<span class="n" id="n-fav">0</span></button>
+        <button data-f="hearts" aria-pressed="false">♥ 我的最愛<span class="n" id="n-hearts">0</span></button>
       </div>
       <div class="lib-actions">
         <button class="btn" id="shuffleLib">隨機播放</button>
         <button class="btn primary" id="openAdd" hidden>＋ 放一段聲音進來</button>
+      </div>
+    </div>
+
+    <div class="pl-bar" aria-label="歌單">
+      <span class="pl-lbl">歌單</span>
+      <div class="pl-chips" id="plChips"></div>
+      <button type="button" class="pl-chip pl-new" id="plNew">＋ 新歌單</button>
+    </div>
+    <form class="pl-form" id="plForm" hidden novalidate>
+      <input class="text-in" id="plName" maxlength="40" placeholder="歌單名稱，例如：睡前聽" aria-label="歌單名稱">
+      <button type="submit" class="btn primary" id="plSave">建立</button>
+      <button type="button" class="btn ghost" id="plCancel">取消</button>
+      <p class="msg" id="plMsg" role="status"></p>
+    </form>
+    <div class="pl-head" id="plHead" hidden>
+      <div>
+        <p class="eyebrow">Playlist</p>
+        <h2 id="plTitle"></h2>
+        <p class="hint" id="plHint"></p>
+      </div>
+      <div class="pl-actions">
+        <button type="button" class="btn primary" id="plPlay">播放歌單</button>
+        <button type="button" class="btn" id="plRename">改名</button>
+        <button type="button" class="btn ghost" id="plDelete">刪除歌單</button>
+        <div class="confirm" id="plConfirm" hidden><span>刪除這個歌單？裡面的聲音不會被刪。</span><button type="button" class="yes" id="plConfirmYes">刪除</button><button type="button" id="plConfirmNo">留著</button></div>
       </div>
     </div>
 
@@ -208,8 +234,16 @@
         <div class="detail-actions">
           <button type="button" class="btn primary" id="itemPlay">播放這段</button>
           <a class="btn" id="itemLink" target="_blank" rel="noopener noreferrer" hidden>打開歌曲連結 ↗</a>
+          <button type="button" class="btn fav-toggle" id="itemFav" aria-pressed="false">♡ 最愛</button>
           <button type="button" class="btn" id="itemEditBtn">編輯回憶</button>
         </div>
+        <p class="hint detail-favs" id="itemFavBy" hidden></p>
+        <div class="detail-pl">
+          <select class="text-in" id="plSelect" aria-label="選擇歌單"></select>
+          <button type="button" class="btn" id="plAdd">加入歌單</button>
+          <span class="msg" id="plAddMsg" role="status"></span>
+        </div>
+        <p class="hint" id="itemPls" hidden></p>
       </div>
     </article>
 
@@ -269,11 +303,21 @@
     <div class="page-head">
       <p class="eyebrow">Notes</p>
       <h1 id="notesTitle">寫在聲音裡的話</h1>
-      <p class="lede">放進聲音時順手寫下的話，都收在這裡。</p>
+      <p class="lede">互傳的小紙條，和放進聲音時寫下的話。</p>
     </div>
+    <form class="note-form" id="noteForm" novalidate>
+      <textarea id="noteBody" maxlength="1000" placeholder="寫一張小紙條給對方" aria-label="紙條內容"></textarea>
+      <div class="form-actions">
+        <input class="text-in note-who" id="noteWho" maxlength="20" placeholder="署名" aria-label="署名">
+        <button type="submit" class="btn primary" id="noteSend">放上去</button>
+        <p class="msg" id="noteMsg" role="status"></p>
+      </div>
+    </form>
+    <div class="notes" id="paperNotes"></div>
+    <p class="quiet" id="paperEmpty" hidden>還沒有紙條，寫第一張吧。</p>
+    <h2 class="sub-head">寫在聲音上的話</h2>
     <div class="notes" id="notes"></div>
     <p class="quiet" id="notesEmpty" hidden>還沒有寫下的話。放一段聲音進來時，可以在「想說的話」寫一句。</p>
-    <p class="soon">兩個人互傳的小紙條，會在登入功能完成後打開。</p>
   </section>
 
   <!-- PROFILE -->
@@ -320,9 +364,23 @@
       </section>
 
       <section class="set">
+        <h2>最近刪除</h2>
+        <p class="hint">刪掉的聲音和紙條會先放在這裡，隨時可以還原。按「永久刪除」之後就救不回來了。</p>
+        <ul class="trash" id="trash"></ul>
+        <p class="quiet" id="trashEmpty">這裡是空的。</p>
+      </section>
+
+      <section class="set">
+        <h2>備份</h2>
+        <p class="hint">下載一份所有文字資料的備份檔：標題、描述、日期、留言、紙條、歌單、最愛，以及每個音檔和封面的網址。音檔本身仍然放在 Supabase。</p>
+        <button type="button" class="btn" id="backupBtn">下載備份</button>
+        <span class="msg" id="backupMsg" role="status"></span>
+      </section>
+
+      <section class="set">
         <h2>關於</h2>
         <p class="hint">知道這個網址的人都進得來，請不要把網址轉給別人。兩個人打開看到的是同一份收藏。</p>
-        <p class="hint mono">妳的聲音 2.0 · Phase 3</p>
+        <p class="hint mono">妳的聲音 2.0 · Phase 4</p>
       </section>
     </div>
   </section>
@@ -382,6 +440,7 @@
       </div>
       <div class="focus-info">
         <p class="np-kind js-sub">還沒播放</p>
+        <button type="button" class="fav-btn js-fav" data-act="fav" aria-pressed="false" aria-label="加入最愛">♡</button>
         <h2 class="focus-title js-title" id="focusTitle">按播放，隨機聽一段</h2>
         <p class="focus-note js-note" hidden></p>
         <div class="focus-seek">
@@ -409,6 +468,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.50.0/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
-<script src="js/app.js?v=2.3"></script>
+<div class="toast" id="toast" role="status" hidden><span id="toastText"></span><button type="button" id="toastUndo" hidden>復原</button></div>
+<script src="js/app.js?v=2.4"></script>
 </body>
 </html>
