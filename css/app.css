@@ -627,3 +627,32 @@ input[type="date"].text-in { min-height: 44px; }
   .toast { bottom: calc(150px + env(safe-area-inset-bottom)); }
   .pl-head h2 { font-size: 22px; }
 }
+
+/* ---------- Phase 5: phones and touch ---------- */
+button, a, input, select, textarea, label { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.item-side { gap: 6px; }
+@media (pointer: coarse) {
+  /* iPhone zooms the page when a field under 16px gets focus */
+  .text-in, textarea, select, input[type="date"] { font-size: 16px; }
+  /* finger-sized targets */
+  .heart, .del { min-width: 40px; min-height: 40px; display: inline-grid; place-items: center; }
+  .more { display: inline-block; padding: 10px 0; }
+  .js-seek, .js-vol { height: 28px; }
+  .pl-chip, .filters button, .seg button { min-height: 38px; }
+  .pl-move button { min-width: 38px; height: 38px; }
+  .note-del, .cmt-del { min-height: 36px; padding: 6px 10px; }
+  .confirm button { min-height: 36px; padding: 4px 14px; }
+  .note-card footer button { min-height: 32px; }
+}
+@media (max-width: 700px) {
+  .detail-art { max-width: 220px; }
+}
+/* short screens, e.g. a phone held sideways: keep the dock compact */
+@media (max-height: 500px) and (orientation: landscape) {
+  .tabbar a { flex-direction: row; justify-content: center; gap: 6px; padding: 4px 0; }
+  .tabbar svg { width: 18px; height: 18px; }
+  .mini { padding-top: 4px; padding-bottom: 4px; }
+  .views { padding-bottom: 140px; }
+  .focus-body { grid-template-columns: minmax(0, 200px) minmax(0, 1fr); gap: 28px; }
+  .focus-art { max-width: 200px; }
+}
